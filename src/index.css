@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+@theme {
+  --color-mauve-slate: #2C2C35;
+  --color-soft-lilac: #C3A6D4;
+  --color-sage-green: #A2C69D;
+  --color-deep-purple: #9B6B9E;
+  --color-charcoal-ink: #1A1A1A;
+  --color-surface: #2C2C35;
+  --color-on-surface: #F2EFFB;
+  --color-surface-container: #363541;
+  --color-on-surface-container: #F2EFFB;
+  --color-surface-container-high: #434150;
+  --color-on-surface-container-high: #FFFBFF;
+  --color-pebble-card: #F7F3FA;
+  --color-on-pebble-card: #1A1A1A;
+  --color-pebble-muted: #5E5560;
+  --color-column-header: #613766;
+  --color-on-column-header: #FFFFFF;
+  --color-primary: #613766;
+  --color-on-primary: #FFFFFF;
+  --color-primary-soft: #C3A6D4;
+  --color-on-primary-soft: #1A1A1A;
+  --color-secondary: #A2C69D;
+  --color-on-secondary: #1A1A1A;
+  --color-secondary-container: #2F4E2E;
+  --color-on-secondary-container: #D5FBCF;
+  --color-outline: #998D97;
+  --color-outline-variant: #4D444C;
+  --color-error: #BA1A1A;
+  --color-on-error: #FFFFFF;
+
+  --font-display: "Lato", sans-serif;
+  --font-headline: "Lato", sans-serif;
+  --font-title: "Poppins", sans-serif;
+  --font-body: "Poppins", sans-serif;
+  --font-label: "Poppins", sans-serif;
+  --font-mono: "Red Hat Mono", monospace;
+
+  --radius-sm: 8px;
+  --radius-DEFAULT: 14px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-xl: 28px;
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+.material-symbols-filled {
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+/* Custom subtle scrollbars for chat threads */
+.organic-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.organic-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.organic-scroll::-webkit-scrollbar-thumb {
+  background: rgba(195, 166, 212, 0.25);
+  border-radius: 9999px;
+}
+.organic-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(162, 198, 157, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,447 @@
+<!DOCTYPE html><html lang="es"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dirección Secundaria — Modal de Detalle y Chat por Tarea</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="83f5110551d7af1a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'mauve-slate': '#2C2C35',
+        'soft-lilac': '#C3A6D4',
+        'sage-green': '#A2C69D',
+        'deep-purple': '#9B6B9E',
+        'charcoal-ink': '#1A1A1A',
+        'surface': '#2C2C35',
+        'on-surface': '#F2EFFB',
+        'surface-container': '#363541',
+        'on-surface-container': '#F2EFFB',
+        'surface-container-high': '#434150',
+        'on-surface-container-high': '#FFFBFF',
+        'pebble-card': '#F7F3FA',
+        'on-pebble-card': '#1A1A1A',
+        'pebble-muted': '#5E5560',
+        'column-header': '#613766',
+        'on-column-header': '#FFFFFF',
+        'primary': '#613766',
+        'on-primary': '#FFFFFF',
+        'primary-soft': '#C3A6D4',
+        'on-primary-soft': '#1A1A1A',
+        'secondary': '#A2C69D',
+        'on-secondary': '#1A1A1A',
+        'secondary-container': '#2F4E2E',
+        'on-secondary-container': '#D5FBCF',
+        'outline': '#998D97',
+        'outline-variant': '#4D444C',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '14px',
+        'md': '18px',
+        'lg': '24px',
+        'xl': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '28px',
+      },
+      fontFamily: {
+        'display': ['"Lato"', 'sans-serif'],
+        'headline': ['"Lato"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '500' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '500' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '300' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-xs': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '260ms',
+        'surface-exit': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@500;600;700&amp;family=Poppins:wght@300;400;500;600&amp;family=Red+Hat+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary-soft selection:text-on-primary-soft">
+
+  <div class="relative min-h-screen w-full overflow-x-hidden bg-surface flex flex-col">
+    <!-- Atmospheric Lavender Sunset Background -->
+    <div class="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrB5B7S0fB9fNfJyuO_kMV2XKzAyaRIy2Hg4NtM56qIQ-FOOaOVKD6iND9U_n-nAShXYTchD8uSziIZj6MlHXYcFDUxO2M_ejn1nSa1qZPPHB6MhxyCqQ5_LMGXej8Kn5AHIVaLiaIbfgip_G-s9Boo1GiYdrTpg13c8ve3_Lm--KfUNF0PDtHyZuAinLbr5PeFh33O5Lzo5QP7LR3NYVlZTbNHpbTevVpazLXpbqng53FJXGM51tKZTP_nF_A" alt class="w-full h-full object-cover opacity-20 blur-sm scale-105" data-stitch-original-src="93b58a4f790602fa===../../images/lavender_sunset_bg.jpg">
+      <div class="absolute inset-0 bg-surface/75"></div>
+    </div>
+
+    <!-- App Shell Header (Dimmed behind modal) -->
+    <header aria-hidden="true" class="relative z-10 w-full px-page-margin pt-gutter-lg pb-gutter-md flex flex-wrap items-center justify-between gap-gutter-md border-b border-outline-variant/60">
+      <div class="flex flex-col gap-gutter-xs">
+        <span class="font-headline text-display-lg-mobile md:text-display-lg text-on-surface tracking-tight" data-design-text-token="display-lg">
+          Dirección Secundaria
+        </span>
+        <svg class="w-56 h-3 text-deep-purple opacity-90" viewBox="0 0 240 14" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M3 8.5C44 4.2 108 2.8 164 6.2C196 8.1 219 7.4 237 4.8" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" opacity="0.85"></path>
+          <path d="M14 11.2C66 8.4 134 9.5 212 10.6" stroke="#C3A6D4" stroke-width="2" stroke-linecap="round" opacity="0.55"></path>
+        </svg>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm">
+        <button type="button" aria-label="Buscar" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container text-soft-lilac border border-outline-variant">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">search</span>
+        </button>
+        <button type="button" aria-label="Canal de Coordinación" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container text-soft-lilac border border-outline-variant">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">forum</span>
+        </button>
+        <button type="button" class="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-md rounded-full bg-primary-soft text-on-primary-soft font-label text-label-lg">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
+          <span data-design-text-token="label-lg">Nueva Tarea</span>
+        </button>
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrCNn1gXJVbPZbtTJ-DZxVgUQjFf6ahpQuicuc26GQ74cMLr3MUMIklus8JWUbsbjDtq9EOkqZQXe4xXZ8_T387VAst7HzH8cnoUt8zEUlm6R9oERofQdnwmR3fMuhk6DrzKPTUAgUK7J9hbxKJFfsq5J70AczJNw_az_ReSJtGeR0lTwD-niWCMcVDX8Vz-59glypQpe0l3o0VoLu7OAXcqvxOVB6VjlMtpKOG91ctYZ_g-BaRW8e3qjo0" alt="Directora Carmen Valdés" class="w-10 h-10 rounded-full object-cover border-2 border-soft-lilac" data-stitch-original-src="86f9e595342f006c===../../images/avatar_directora.jpg">
+      </div>
+    </header>
+
+    <!-- Background Kanban Preview (Softly dimmed under modal scrim) -->
+    <div class="relative z-10 flex-1 w-full px-page-margin py-gutter-lg opacity-25 pointer-events-none select-none" aria-hidden="true">
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-gutter-lg">
+        <div class="rounded-lg bg-surface-container border border-outline-variant p-gutter-md h-80"></div>
+        <div class="rounded-lg bg-surface-container border border-outline-variant p-gutter-md h-96"></div>
+        <div class="rounded-lg bg-surface-container border border-outline-variant p-gutter-md h-72"></div>
+        <div class="rounded-lg bg-surface-container border border-outline-variant p-gutter-md h-80"></div>
+      </div>
+    </div>
+
+    <!-- Modal Overlay Scrim + Centered Expanded Task Modal -->
+    <main class="fixed inset-0 z-30 flex items-center justify-center p-gutter-lg bg-mauve-slate/65">
+      <article role="dialog" aria-modal="true" aria-labelledby="detail-modal-title" data-component-id="modal-standard" data-component-type="modal" data-component-variant="standard" class="w-full max-w-5xl rounded-xl bg-surface-container-high text-on-surface-container-high border border-outline-variant shadow-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+        <!-- LEFT PANE: Expanded Pebble Card Details -->
+        <section class="lg:col-span-6 p-gutter-xl bg-pebble-card text-on-pebble-card flex flex-col justify-between gap-gutter-lg border-b lg:border-b-0 lg:border-r border-sage-green">
+          <div class="flex flex-col gap-gutter-md">
+            <!-- Column Badge + Thematic Icon -->
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <div class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-column-header text-on-column-header">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">settings</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">En Gestión</span>
+              </div>
+              <div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-soft/30 text-deep-purple">
+                <span class="material-symbols-outlined text-[22px]" aria-hidden="true">science</span>
+              </div>
+            </div>
+
+            <!-- Title & Subtitle -->
+            <div class="flex flex-col gap-gutter-xs">
+              <h1 id="detail-modal-title" class="font-headline text-headline-md text-on-pebble-card text-balance" data-design-text-token="headline-md">
+                Aprobación Feria Ciencias
+              </h1>
+              <p class="font-body text-body-sm text-pebble-muted" data-design-text-token="body-sm">
+                Departamento de Ciencias · 1° y 2° Medio
+              </p>
+            </div>
+
+            <!-- Description -->
+            <p class="font-body text-body-md text-on-pebble-card text-pretty" data-design-text-token="body-md">
+              Validar la lista de materiales solicitados, distribución de mesas en el patio central y protocolo de seguridad para las demostraciones escolares.
+            </p>
+
+            <!-- Organic Twig Progress Bar -->
+            <div class="flex flex-col gap-gutter-xs pt-gutter-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-label text-label-sm text-pebble-muted" data-design-text-token="label-sm">Progreso orgánico</span>
+                <span id="progress-pct" class="font-mono text-mono-xs text-pebble-muted tabular-nums" data-design-text-token="mono-xs">55%</span>
+              </div>
+              <svg class="w-full h-5" viewBox="0 0 360 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path d="M4 11C95 9 235 13 354 9.5" stroke="#C3A6D4" stroke-width="2.5" stroke-linecap="round" opacity="0.45"></path>
+                <path d="M4 11C95 9 155 11.5 202 10.5" stroke="#A2C69D" stroke-width="3.5" stroke-linecap="round"></path>
+                <path d="M68 10C73 4 82 3 85 7C81 10.5 73 11.5 68 10Z" fill="#A2C69D"></path>
+                <path d="M138 11C143 16 152 17 155 13.5C150 10 143 9.5 138 11Z" fill="#A2C69D"></path>
+                <path d="M196 10.5C201 5 209 4.5 212 8C208 11 201 11.5 196 10.5Z" fill="#A2C69D"></path>
+              </svg>
+            </div>
+
+            <!-- Subtasks Checklist -->
+            <div class="flex flex-col gap-gutter-sm pt-gutter-xs">
+              <span class="font-label text-label-sm text-pebble-muted" data-design-text-token="label-sm">Hitos de coordinación</span>
+              <ul class="flex flex-col gap-gutter-xs">
+                <li class="flex items-center gap-gutter-sm text-body-sm text-on-pebble-card">
+                  <span class="material-symbols-outlined text-secondary-container text-[18px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+                  <span data-design-text-token="body-sm">Cotización de materiales reciclables</span>
+                </li>
+                <li class="flex items-center gap-gutter-sm text-body-sm text-on-pebble-card">
+                  <span class="material-symbols-outlined text-secondary-container text-[18px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+                  <span data-design-text-token="body-sm">Confirmación de estudiantes guías</span>
+                </li>
+                <li class="flex items-center gap-gutter-sm text-body-sm text-pebble-muted">
+                  <span class="material-symbols-outlined text-outline text-[18px]" aria-hidden="true">radio_button_unchecked</span>
+                  <span data-design-text-token="body-sm">Visto bueno plano del patio central</span>
+                </li>
+              </ul>
+            </div>
+
+            <!-- Attachment Pill -->
+            <div class="flex items-center gap-gutter-sm pt-gutter-xs">
+              <div class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-md bg-surface/5 border border-sage-green">
+                <span class="material-symbols-outlined text-deep-purple text-[18px]" aria-hidden="true">description</span>
+                <span class="font-body text-body-sm text-on-pebble-card" data-design-text-token="body-sm">Presupuesto_Feria_2026.pdf</span>
+                <span class="font-mono text-mono-xs text-pebble-muted tabular-nums" data-design-text-token="mono-xs">240 KB</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Footer: Assignees + Primary Action -->
+          <footer class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-md border-t border-sage-green/50">
+            <div class="flex items-center gap-gutter-sm">
+              <div class="flex items-center">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrB5Bx4Yt0jE-nR2Wirq71JQ28q1Iwf2qnEdAZnx5UyZy-by7V-s2bQ_Zv29CzZgZTtKTqaw6SaIbR3fJoupvdaunXMWgWuu19MU2DihOLHvQVsqc28A4mA3Khop7m5TqGkYnglsPbbDuCJJwKoI6FcOyeKqbcVh0REisKC0Voaz3MeIdt6nyzAOzFsSG6QoWQ6L_pAsUtvHCbc8PuXe8uYjdzNznZlkYcY0i01rVEnnlYe6DxgdZXsH0xij" alt="Mateo Rojas" title="Mateo Rojas" class="w-8 h-8 rounded-full object-cover border-2 border-pebble-card" data-stitch-original-src="bd89767536754712===../../images/avatar_coordinador.jpg">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCNn1gXJVbPZbtTJ-DZxVgUQjFf6ahpQuicuc26GQ74cMLr3MUMIklus8JWUbsbjDtq9EOkqZQXe4xXZ8_T387VAst7HzH8cnoUt8zEUlm6R9oERofQdnwmR3fMuhk6DrzKPTUAgUK7J9hbxKJFfsq5J70AczJNw_az_ReSJtGeR0lTwD-niWCMcVDX8Vz-59glypQpe0l3o0VoLu7OAXcqvxOVB6VjlMtpKOG91ctYZ_g-BaRW8e3qjo0" alt="Carmen Valdés" title="Carmen Valdés" class="w-8 h-8 rounded-full object-cover border-2 border-pebble-card -ml-2" data-stitch-original-src="86f9e595342f006c===../../images/avatar_directora.jpg">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrDvacZ5qwRp1MB_Q0vPg1JRJWWS1dKkjE4x5vTERxJzgDQe1Hr5IlLCijecM3fUv0Vn_oOrvCdHfs3_-ipgLYpz6WubKPuHoQDchib3F6wRAFC-36vB9GTV83oV30HUMEGzEgi2LdOehWwn6H7Vlfn9tZjw1eG6Urbb1ZVg_7rFOiLFr3_75wt386OqwvyYNbWq0qMWWe6bC4HUqCJhAedbYcMoWtNVXtz0-w9OXFN9nRfgOK7fFO3W5EnhIA" alt="Sofía Herrera" title="Sofía Herrera" class="w-8 h-8 rounded-full object-cover border-2 border-pebble-card -ml-2" data-stitch-original-src="b302b9e5b80b121a===../../images/avatar_orientadora.jpg">
+              </div>
+              <span class="font-body text-body-sm text-pebble-muted" data-design-text-token="body-sm">Mateo, Carmen, Sofía</span>
+            </div>
+
+            <button type="button" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-primary text-on-primary font-label text-label-sm hover:bg-deep-purple transition-colors duration-state-change">
+              <span data-design-text-token="label-sm">Enviar a Validación</span>
+            </button>
+          </footer>
+        </section>
+
+        <!-- RIGHT PANE: Dedicated Task Chat Thread -->
+        <section class="lg:col-span-6 p-gutter-xl bg-surface-container text-on-surface-container flex flex-col justify-between gap-gutter-md min-h-[540px]">
+          <header class="flex items-center justify-between gap-gutter-md pb-gutter-md border-b border-outline-variant">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-sage-green text-[22px]" aria-hidden="true">forum</span>
+              <div>
+                <h2 class="font-title text-title-lg text-on-surface-container" data-design-text-token="title-lg">Hilo de Conversación</h2>
+                <p class="font-body text-body-sm text-soft-lilac" data-design-text-token="body-sm">3 participantes · Contexto de la tarea</p>
+              </div>
+            </div>
+
+            <button type="button" aria-label="Cerrar modal" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-soft-lilac hover:text-on-surface border border-outline-variant">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+            </button>
+          </header>
+
+          <!-- Chat History -->
+          <div id="thread-messages" class="flex-1 overflow-y-auto flex flex-col gap-gutter-md py-gutter-xs pr-gutter-xs">
+            <!-- Message 1 -->
+            <div class="flex items-start gap-gutter-sm">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrB5Bx4Yt0jE-nR2Wirq71JQ28q1Iwf2qnEdAZnx5UyZy-by7V-s2bQ_Zv29CzZgZTtKTqaw6SaIbR3fJoupvdaunXMWgWuu19MU2DihOLHvQVsqc28A4mA3Khop7m5TqGkYnglsPbbDuCJJwKoI6FcOyeKqbcVh0REisKC0Voaz3MeIdt6nyzAOzFsSG6QoWQ6L_pAsUtvHCbc8PuXe8uYjdzNznZlkYcY0i01rVEnnlYe6DxgdZXsH0xij" alt="Mateo Rojas" class="w-8 h-8 rounded-full object-cover border border-soft-lilac shrink-0" data-stitch-original-src="bd89767536754712===../../images/avatar_coordinador.jpg">
+              <div class="flex-1 flex flex-col gap-gutter-xs">
+                <div class="flex items-baseline justify-between gap-gutter-sm">
+                  <span class="font-label text-label-sm text-soft-lilac" data-design-text-token="label-sm">Mateo Rojas</span>
+                  <span class="font-mono text-mono-xs text-soft-lilac tabular-nums" data-design-text-token="mono-xs">Hoy, 11:45</span>
+                </div>
+                <div class="rounded-md bg-surface-container-high border border-outline-variant px-gutter-md py-gutter-sm flex flex-col gap-gutter-sm">
+                  <p class="font-body text-body-sm text-on-surface" data-design-text-token="body-sm">
+                    Subí la cotización actualizada y el plano del patio central para las estaciones de ciencias.
+                  </p>
+                  <div class="rounded-md overflow-hidden border border-sage-green/40">
+                    <img src="https://lh3.googleusercontent.com/aida/ALJJyrAhPg0zAGmev0DTL54vLep2wWaQWb8Ue2vI0u8RUWpLVG9GzIoOuu_zk28A8IF97WVU4EjXfdh2i7EMzXOELQsJd9_lu0zXJeQHkg8lMmik9DfUuKPCKqpL00ZDMkQmEfcbWNtz3xFeU4XJDRhyniNIsaZXkrQeb94qhS3jEyJGDqvigIreuBzQ43YSKOzx8lXWVxP2i-Ug-ft8KN1nPgjAvBy-sKRUQn0IMAkeuKHTQGGEWYWS3kA_IGhzaaFh" alt="Plano de distribución Feria de Ciencias" class="w-full h-28 object-cover" data-stitch-original-src="93dacd880f6fd0ba===../../images/plano_feria_ciencias.jpg">
+                  </div>
+                  <div class="inline-flex items-center gap-gutter-xs text-sage-green font-mono text-mono-xs" data-design-text-token="mono-xs">
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">attach_file</span>
+                    <span>Cotizacion_Materiales.xlsx</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Message 2 -->
+            <div class="flex items-start gap-gutter-sm">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDvacZ5qwRp1MB_Q0vPg1JRJWWS1dKkjE4x5vTERxJzgDQe1Hr5IlLCijecM3fUv0Vn_oOrvCdHfs3_-ipgLYpz6WubKPuHoQDchib3F6wRAFC-36vB9GTV83oV30HUMEGzEgi2LdOehWwn6H7Vlfn9tZjw1eG6Urbb1ZVg_7rFOiLFr3_75wt386OqwvyYNbWq0qMWWe6bC4HUqCJhAedbYcMoWtNVXtz0-w9OXFN9nRfgOK7fFO3W5EnhIA" alt="Sofía Herrera" class="w-8 h-8 rounded-full object-cover border border-soft-lilac shrink-0" data-stitch-original-src="b302b9e5b80b121a===../../images/avatar_orientadora.jpg">
+              <div class="flex-1 flex flex-col gap-gutter-xs">
+                <div class="flex items-baseline justify-between gap-gutter-sm">
+                  <span class="font-label text-label-sm text-soft-lilac" data-design-text-token="label-sm">Sofía Herrera</span>
+                  <span class="font-mono text-mono-xs text-soft-lilac tabular-nums" data-design-text-token="mono-xs">Hoy, 12:02</span>
+                </div>
+                <div class="rounded-md bg-surface-container-high border border-outline-variant px-gutter-md py-gutter-sm">
+                  <p class="font-body text-body-sm text-on-surface" data-design-text-token="body-sm">
+                    Desde Orientación confirmamos el apoyo de 4 estudiantes guías para acompañar el recorrido de 7° y 8° Básico.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Message 3 (Sage green bubble from Directora) -->
+            <div class="flex items-start gap-gutter-sm">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCNn1gXJVbPZbtTJ-DZxVgUQjFf6ahpQuicuc26GQ74cMLr3MUMIklus8JWUbsbjDtq9EOkqZQXe4xXZ8_T387VAst7HzH8cnoUt8zEUlm6R9oERofQdnwmR3fMuhk6DrzKPTUAgUK7J9hbxKJFfsq5J70AczJNw_az_ReSJtGeR0lTwD-niWCMcVDX8Vz-59glypQpe0l3o0VoLu7OAXcqvxOVB6VjlMtpKOG91ctYZ_g-BaRW8e3qjo0" alt="Carmen Valdés" class="w-8 h-8 rounded-full object-cover border border-sage-green shrink-0" data-stitch-original-src="86f9e595342f006c===../../images/avatar_directora.jpg">
+              <div class="flex-1 flex flex-col gap-gutter-xs">
+                <div class="flex items-baseline justify-between gap-gutter-sm">
+                  <span class="font-label text-label-sm text-sage-green" data-design-text-token="label-sm">Carmen Valdés</span>
+                  <span class="font-mono text-mono-xs text-soft-lilac tabular-nums" data-design-text-token="mono-xs">Hoy, 12:10</span>
+                </div>
+                <div class="rounded-md bg-secondary text-on-secondary px-gutter-md py-gutter-sm">
+                  <p class="font-body text-body-sm" data-design-text-token="body-sm">
+                    Excelente <span class="font-semibold">@Mateo</span>. Reviso el plano del patio central hoy en la tarde para dar el visto bueno final.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Image / URL Attachment Popover Bar (Hidden by default, toggled by image button) -->
+          <div id="image-attach-bar" class="hidden flex-wrap items-center gap-gutter-xs p-gutter-sm rounded-md bg-surface-container-high border border-sage-green/60">
+            <input id="image-url-input" type="url" placeholder="Pegar URL de imagen (https://...)" aria-label="Pegar URL de imagen" class="flex-1 min-w-[160px] rounded-full bg-surface-container border border-outline-variant px-gutter-md py-gutter-xs text-body-sm text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:ring-0">
+            <button id="btn-insert-url-img" type="button" class="px-gutter-md py-gutter-xs rounded-full bg-secondary text-on-secondary font-label text-label-sm">
+              <span data-design-text-token="label-sm">Adjuntar URL</span>
+            </button>
+            <label class="cursor-pointer inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-primary-soft text-on-primary-soft font-label text-label-sm">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">upload</span>
+              <span data-design-text-token="label-sm">Subir</span>
+              <input id="image-file-input" type="file" accept="image/*" class="hidden">
+            </label>
+          </div>
+
+          <!-- Composer with Image/URL, Clip & @ Mention -->
+          <form id="thread-form" class="pt-gutter-md border-t border-outline-variant flex items-center gap-gutter-xs">
+            <button id="btn-toggle-img" type="button" title="Adjuntar imagen o URL" aria-label="Adjuntar imagen o URL" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-sage-green hover:bg-secondary hover:text-on-secondary border border-outline-variant">
+              <span class="material-symbols-outlined text-[19px]" aria-hidden="true">add_photo_alternate</span>
+            </button>
+            <button id="btn-clip" type="button" title="Adjuntar archivo" aria-label="Adjuntar archivo" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-soft-lilac hover:text-on-surface border border-outline-variant">
+              <span class="material-symbols-outlined text-[19px]" aria-hidden="true">attach_file</span>
+            </button>
+            <button id="btn-at" type="button" title="Etiquetar miembro con @" aria-label="Etiquetar miembro" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-sage-green hover:bg-secondary hover:text-on-secondary border border-outline-variant font-label text-label-lg">
+              @
+            </button>
+            <input id="thread-input" type="text" placeholder="Escribe un comentario o usa @..." aria-label="Escribir comentario en el hilo" class="flex-1 rounded-full bg-surface-container-high border border-outline-variant px-gutter-md py-gutter-sm text-body-sm text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:ring-0">
+            <button type="submit" aria-label="Enviar comentario" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-soft text-on-primary-soft hover:bg-sage-green hover:text-on-secondary transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">send</span>
+            </button>
+          </form>
+        </section>
+      </article>
+    </main>
+  </div>
+
+  <script data-stitch-original-script="86f9e595342f006c===../../images/avatar_directora.jpg">
+    (function () {
+      const form = document.getElementById('thread-form');
+      const input = document.getElementById('thread-input');
+      const list = document.getElementById('thread-messages');
+      const imgBar = document.getElementById('image-attach-bar');
+      const urlInput = document.getElementById('image-url-input');
+      const fileInput = document.getElementById('image-file-input');
+      let pendingImageSrc = '';
+
+      function appendMessage(text, imgSrc) {
+        const msg = document.createElement('div');
+        msg.className = 'flex items-start gap-gutter-sm';
+        const imgHtml = imgSrc
+          ? `<div class="rounded-md overflow-hidden border border-on-secondary/20 mt-gutter-xs"><img src="${imgSrc}" alt="Imagen adjunta en el hilo" class="w-full h-32 object-cover"></div>`
+          : '';
+        msg.innerHTML = `
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCNn1gXJVbPZbtTJ-DZxVgUQjFf6ahpQuicuc26GQ74cMLr3MUMIklus8JWUbsbjDtq9EOkqZQXe4xXZ8_T387VAst7HzH8cnoUt8zEUlm6R9oERofQdnwmR3fMuhk6DrzKPTUAgUK7J9hbxKJFfsq5J70AczJNw_az_ReSJtGeR0lTwD-niWCMcVDX8Vz-59glypQpe0l3o0VoLu7OAXcqvxOVB6VjlMtpKOG91ctYZ_g-BaRW8e3qjo0" alt="Carmen Valdés" class="w-8 h-8 rounded-full object-cover border border-sage-green shrink-0">
+          <div class="flex-1 flex flex-col gap-gutter-xs">
+            <div class="flex items-baseline justify-between gap-gutter-sm">
+              <span class="font-label text-label-sm text-sage-green" data-design-text-token="label-sm">Carmen Valdés</span>
+              <span class="font-mono text-mono-xs text-soft-lilac tabular-nums" data-design-text-token="mono-xs">Ahora</span>
+            </div>
+            <div class="rounded-md bg-secondary text-on-secondary px-gutter-md py-gutter-sm flex flex-col gap-gutter-xs">
+              ${text ? `<p class="font-body text-body-sm" data-design-text-token="body-sm">${text}</p>` : ''}
+              ${imgHtml}
+            </div>
+          </div>
+        `;
+        list.appendChild(msg);
+        list.scrollTop = list.scrollHeight;
+      }
+
+      document.getElementById('btn-toggle-img').addEventListener('click', () => {
+        imgBar.classList.toggle('hidden');
+        imgBar.classList.toggle('flex');
+      });
+
+      document.getElementById('btn-insert-url-img').addEventListener('click', () => {
+        const url = urlInput.value.trim();
+        if (!url) return;
+        pendingImageSrc = url;
+        appendMessage(input.value.trim() || 'Imagen compartida por URL:', pendingImageSrc);
+        pendingImageSrc = '';
+        urlInput.value = '';
+        input.value = '';
+        imgBar.classList.add('hidden');
+        imgBar.classList.remove('flex');
+      });
+
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          appendMessage(input.value.trim() || file.name, ev.target.result);
+          input.value = '';
+          fileInput.value = '';
+          imgBar.classList.add('hidden');
+          imgBar.classList.remove('flex');
+        };
+        reader.readAsDataURL(file);
+      });
+
+      document.getElementById('btn-at').addEventListener('click', () => {
+        input.value = (input.value + ' @Mateo ').trimStart();
+        input.focus();
+      });
+
+      document.getElementById('btn-clip').addEventListener('click', () => {
+        input.value = (input.value + ' [Plano_Patio_Central.pdf]').trimStart();
+        input.focus();
+      });
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = input.value.trim();
+        if (!text) return;
+        appendMessage(text, '');
+        input.value = '';
+      });
+    })();
+  </script>
+
+
+</body></html>

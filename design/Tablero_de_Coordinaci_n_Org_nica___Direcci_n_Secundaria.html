@@ -1,0 +1,862 @@
+<!DOCTYPE html><html lang="es"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dirección Secundaria — Tablero de Coordinación Orgánica</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="83f5110551d7af1a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'mauve-slate': '#2C2C35',
+        'soft-lilac': '#C3A6D4',
+        'sage-green': '#A2C69D',
+        'deep-purple': '#9B6B9E',
+        'charcoal-ink': '#1A1A1A',
+        'surface': '#2C2C35',
+        'on-surface': '#F2EFFB',
+        'surface-container': '#363541',
+        'on-surface-container': '#F2EFFB',
+        'surface-container-high': '#434150',
+        'on-surface-container-high': '#FFFBFF',
+        'pebble-card': '#F7F3FA',
+        'on-pebble-card': '#1A1A1A',
+        'pebble-muted': '#5E5560',
+        'column-header': '#613766',
+        'on-column-header': '#FFFFFF',
+        'primary': '#613766',
+        'on-primary': '#FFFFFF',
+        'primary-soft': '#C3A6D4',
+        'on-primary-soft': '#1A1A1A',
+        'secondary': '#A2C69D',
+        'on-secondary': '#1A1A1A',
+        'secondary-container': '#2F4E2E',
+        'on-secondary-container': '#D5FBCF',
+        'outline': '#998D97',
+        'outline-variant': '#4D444C',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '14px',
+        'md': '18px',
+        'lg': '24px',
+        'xl': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '28px',
+      },
+      fontFamily: {
+        'display': ['"Lato"', 'sans-serif'],
+        'headline': ['"Lato"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '500' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '500' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '300' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-xs': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '260ms',
+        'surface-exit': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@500;600;700&amp;family=Poppins:wght@300;400;500;600&amp;family=Red+Hat+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    dialog::backdrop {
+      background-color: rgba(44, 44, 53, 0.72);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary-soft selection:text-on-primary-soft">
+
+  <!-- Root container with min-h-screen and atmospheric lavender sunset backdrop -->
+  <div class="relative min-h-screen w-full overflow-x-hidden bg-surface flex flex-col">
+    <!-- Low-opacity blurred lavender field background -->
+    <div class="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrB5B7S0fB9fNfJyuO_kMV2XKzAyaRIy2Hg4NtM56qIQ-FOOaOVKD6iND9U_n-nAShXYTchD8uSziIZj6MlHXYcFDUxO2M_ejn1nSa1qZPPHB6MhxyCqQ5_LMGXej8Kn5AHIVaLiaIbfgip_G-s9Boo1GiYdrTpg13c8ve3_Lm--KfUNF0PDtHyZuAinLbr5PeFh33O5Lzo5QP7LR3NYVlZTbNHpbTevVpazLXpbqng53FJXGM51tKZTP_nF_A" alt class="w-full h-full object-cover opacity-20 blur-sm scale-105" data-stitch-original-src="93b58a4f790602fa===../../images/lavender_sunset_bg.jpg">
+      <div class="absolute inset-0 bg-surface/70"></div>
+    </div>
+
+    <!-- Top Navigation & Header -->
+    <header class="relative z-20 w-full px-page-margin pt-gutter-lg pb-gutter-md flex flex-wrap items-center justify-between gap-gutter-md border-b border-outline-variant/60">
+      <!-- Brand Title + Watercolor Brushstroke -->
+      <div class="flex flex-col gap-gutter-xs">
+        <h1 class="font-headline text-display-lg-mobile md:text-display-lg text-on-surface tracking-tight text-balance" data-design-text-token="display-lg">
+          Dirección Secundaria
+        </h1>
+        <!-- Handcrafted mauve watercolor brushstroke underline -->
+        <svg class="w-56 h-3 text-deep-purple opacity-90" viewBox="0 0 240 14" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M3 8.5C44 4.2 108 2.8 164 6.2C196 8.1 219 7.4 237 4.8" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" opacity="0.85"></path>
+          <path d="M14 11.2C66 8.4 134 9.5 212 10.6" stroke="#C3A6D4" stroke-width="2" stroke-linecap="round" opacity="0.55"></path>
+        </svg>
+      </div>
+
+      <!-- Right Action Bar -->
+      <div class="flex items-center gap-gutter-sm">
+        <!-- Expandable Search Input -->
+        <div id="search-box" class="hidden items-center bg-surface-container border border-outline-variant rounded-full px-gutter-md py-gutter-xs">
+          <input id="search-input" type="search" placeholder="Filtrar tarjetas..." aria-label="Filtrar tarjetas del tablero" class="bg-transparent border-none focus:ring-0 text-body-sm text-on-surface placeholder:text-soft-lilac/70 w-44 p-0">
+        </div>
+
+        <!-- Search Icon Button -->
+        <button id="btn-toggle-search" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Buscar en el tablero" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container text-soft-lilac border border-outline-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container-high hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">search</span>
+        </button>
+
+        <!-- Global Chat Header Trigger -->
+        <button id="btn-open-global-chat-header" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Abrir Canal de Coordinación" class="relative inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container text-soft-lilac border border-outline-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container-high hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">forum</span>
+          <span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-sage-green" aria-hidden="true"></span>
+        </button>
+
+        <!-- Primary Action: Nueva Tarea -->
+        <button id="btn-new-task" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-md rounded-full bg-primary-soft text-on-primary-soft font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-sage-green hover:text-on-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
+          <span data-design-text-token="label-lg">Nueva Tarea</span>
+        </button>
+
+        <!-- Help Icon Button -->
+        <button id="btn-help" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Ayuda del tablero" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container text-soft-lilac border border-outline-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container-high hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">help</span>
+        </button>
+
+        <!-- Info Icon Button -->
+        <button id="btn-info" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Información del equipo directivo" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container text-soft-lilac border border-outline-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container-high hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">info</span>
+        </button>
+
+        <!-- User Avatar -->
+        <div class="pl-gutter-xs flex items-center">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCNn1gXJVbPZbtTJ-DZxVgUQjFf6ahpQuicuc26GQ74cMLr3MUMIklus8JWUbsbjDtq9EOkqZQXe4xXZ8_T387VAst7HzH8cnoUt8zEUlm6R9oERofQdnwmR3fMuhk6DrzKPTUAgUK7J9hbxKJFfsq5J70AczJNw_az_ReSJtGeR0lTwD-niWCMcVDX8Vz-59glypQpe0l3o0VoLu7OAXcqvxOVB6VjlMtpKOG91ctYZ_g-BaRW8e3qjo0" alt="Directora Carmen Valdés" title="Directora Carmen Valdés" class="w-10 h-10 rounded-full object-cover border-2 border-soft-lilac" data-stitch-original-src="86f9e595342f006c===../../images/avatar_directora.jpg">
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Kanban Board Area -->
+    <main class="relative z-10 flex-1 w-full px-page-margin py-gutter-lg">
+      <div id="kanban-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-gutter-lg items-start">
+        <!-- Columns rendered by script below for clean state & modal interactivity -->
+      </div>
+    </main>
+
+    <!-- Floating Sage-Green Global Chat Button (Bottom-Right) -->
+    <button id="btn-open-global-chat-fab" type="button" aria-label="Abrir chat global de coordinación" class="fixed bottom-gutter-lg right-gutter-lg z-30 inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-full bg-secondary text-on-secondary shadow-lg border border-pebble-card/40 transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-soft-lilac">
+      <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">chat_bubble</span>
+      <span class="font-label text-label-lg" data-design-text-token="label-lg">Coordinación</span>
+    </button>
+  </div>
+
+  <!-- LEVEL 1: Global Chat Slide-Over Drawer -->
+  <dialog id="global-chat-drawer" data-component-id="modal-drawer" data-component-type="modal" data-component-variant="drawer" aria-labelledby="global-chat-title" class="ml-auto mr-0 my-0 min-h-screen w-full max-w-md bg-surface-container text-on-surface-container border-l border-outline-variant p-0 shadow-2xl">
+    <div class="min-h-screen flex flex-col">
+      <header class="flex items-center justify-between px-gutter-lg py-gutter-md border-b border-outline-variant bg-surface-container-high">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-sage-green text-[22px]" aria-hidden="true">eco</span>
+          <div>
+            <h2 id="global-chat-title" class="font-headline text-title-lg text-on-surface-container" data-design-text-token="title-lg">
+              Canal de Coordinación
+            </h2>
+            <p class="font-body text-body-sm text-soft-lilac" data-design-text-token="body-sm">
+              Avisos rápidos del equipo directivo
+            </p>
+          </div>
+        </div>
+        <button id="btn-close-global-chat" type="button" aria-label="Cerrar canal de coordinación" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-soft-lilac hover:text-on-surface">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <div id="global-chat-messages" class="flex-1 overflow-y-auto px-gutter-lg py-gutter-md flex flex-col gap-gutter-md">
+        <!-- Populated by JS -->
+      </div>
+
+      <form id="global-chat-form" class="px-gutter-lg py-gutter-md border-t border-outline-variant bg-surface-container-high flex items-center gap-gutter-sm">
+        <input id="global-chat-input" type="text" placeholder="Escribir anuncio al equipo..." aria-label="Mensaje para el canal de coordinación" class="flex-1 rounded-full bg-surface-container border border-outline-variant px-gutter-md py-gutter-sm text-body-md text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:ring-0">
+        <button type="submit" aria-label="Enviar mensaje" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-secondary text-on-secondary hover:bg-primary-soft transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">send</span>
+        </button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- LEVEL 2: Task Detail Modal with Contextual Thread -->
+  <dialog id="task-detail-modal" data-component-id="modal-standard" data-component-type="modal" data-component-variant="standard" aria-labelledby="task-modal-title" class="rounded-xl bg-surface-container-high text-on-surface-container-high border border-outline-variant p-0 max-w-4xl w-full shadow-2xl overflow-hidden">
+    <div class="grid grid-cols-1 md:grid-cols-12">
+      <!-- Left Pane: Expanded Pebble Card Details -->
+      <div class="md:col-span-6 p-gutter-lg bg-pebble-card text-on-pebble-card flex flex-col justify-between gap-gutter-lg border-b md:border-b-0 md:border-r border-sage-green/50">
+        <div class="flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <span id="task-modal-column-badge" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-column-header text-on-column-header font-label text-label-sm" data-design-text-token="label-sm">
+              Pendientes
+            </span>
+            <span id="task-modal-icon" class="material-symbols-outlined text-deep-purple text-[24px]" aria-hidden="true">description</span>
+          </div>
+
+          <h2 id="task-modal-title" class="font-headline text-headline-md text-on-pebble-card text-balance" data-design-text-token="headline-md">
+            Título de Tarea
+          </h2>
+
+          <p id="task-modal-desc" class="font-body text-body-md text-pebble-muted text-pretty" data-design-text-token="body-md">
+            Descripción detallada de la tarea.
+          </p>
+
+          <!-- Organic Twig Progress Bar -->
+          <div class="flex flex-col gap-gutter-xs pt-gutter-sm">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-sm text-pebble-muted" data-design-text-token="label-sm">Avance orgánico</span>
+              <span id="task-modal-progress-label" class="font-mono text-mono-xs text-pebble-muted tabular-nums" data-design-text-token="mono-xs">50%</span>
+            </div>
+            <div id="task-modal-twig" class="w-full"></div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-gutter-md border-t border-sage-green/40">
+          <div id="task-modal-assignees" class="flex items-center gap-gutter-sm">
+            <!-- Avatars + names -->
+          </div>
+          <button id="btn-advance-task" type="button" class="px-gutter-md py-gutter-xs rounded-full bg-primary text-on-primary font-label text-label-sm hover:bg-deep-purple transition-colors duration-state-change">
+            <span data-design-text-token="label-sm">Avanzar etapa</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Pane: Dedicated Task Chat Thread -->
+      <div class="md:col-span-6 p-gutter-lg bg-surface-container text-on-surface-container flex flex-col justify-between gap-gutter-md min-h-[420px] max-h-[540px]">
+        <header class="flex items-center justify-between pb-gutter-sm border-b border-outline-variant">
+          <div>
+            <h3 class="font-title text-title-md text-on-surface-container" data-design-text-token="title-md">Hilo de la Tarea</h3>
+            <p class="font-body text-body-sm text-soft-lilac" data-design-text-token="body-sm">Usa @ para etiquetar al equipo</p>
+          </div>
+          <button id="btn-close-task-modal" type="button" aria-label="Cerrar detalle de tarea" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-soft-lilac hover:text-on-surface">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </header>
+
+        <div id="task-chat-messages" class="flex-1 overflow-y-auto flex flex-col gap-gutter-sm pr-gutter-xs">
+          <!-- Thread messages rendered here -->
+        </div>
+
+        <div id="board-image-attach-bar" class="hidden flex-wrap items-center gap-gutter-xs p-gutter-sm rounded-md bg-surface-container-high border border-sage-green/60">
+          <input id="board-image-url-input" type="url" placeholder="Pegar URL de imagen (https://...)" aria-label="Pegar URL de imagen" class="flex-1 min-w-[140px] rounded-full bg-surface-container border border-outline-variant px-gutter-md py-gutter-xs text-body-sm text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:ring-0">
+          <button id="btn-board-insert-url" type="button" class="px-gutter-md py-gutter-xs rounded-full bg-secondary text-on-secondary font-label text-label-sm">
+            <span data-design-text-token="label-sm">Adjuntar URL</span>
+          </button>
+          <label class="cursor-pointer inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-primary-soft text-on-primary-soft font-label text-label-sm">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">upload</span>
+            <span data-design-text-token="label-sm">Subir</span>
+            <input id="board-image-file-input" type="file" accept="image/*" class="hidden">
+          </label>
+        </div>
+
+        <form id="task-chat-form" class="flex items-center gap-gutter-xs pt-gutter-sm border-t border-outline-variant">
+          <button id="btn-board-toggle-img" type="button" title="Adjuntar imagen o URL" aria-label="Adjuntar imagen o URL" class="inline-flex items-center justify-center w-9 h-9 rounded-full text-sage-green hover:bg-surface-container-high">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add_photo_alternate</span>
+          </button>
+          <button id="btn-attach-file" type="button" title="Adjuntar documento" aria-label="Adjuntar documento" class="inline-flex items-center justify-center w-9 h-9 rounded-full text-soft-lilac hover:bg-surface-container-high">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">attach_file</span>
+          </button>
+          <button id="btn-mention-member" type="button" title="Etiquetar miembro (@)" aria-label="Etiquetar miembro con arroba" class="inline-flex items-center justify-center w-9 h-9 rounded-full text-sage-green hover:bg-surface-container-high font-label text-label-lg">
+            @
+          </button>
+          <input id="task-chat-input" type="text" placeholder="Comentar en esta tarea..." aria-label="Comentar en esta tarea" class="flex-1 rounded-full bg-surface-container-high border border-outline-variant px-gutter-md py-gutter-xs text-body-sm text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:ring-0">
+          <button type="submit" aria-label="Enviar comentario" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-primary-soft text-on-primary-soft hover:bg-sage-green transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">send</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Create New Card Modal -->
+  <dialog id="new-task-modal" data-component-id="modal-standard" data-component-type="modal" data-component-variant="standard" aria-labelledby="new-task-title" class="rounded-xl bg-surface-container-high text-on-surface-container-high border border-outline-variant p-gutter-lg max-w-md w-full shadow-2xl">
+    <header class="flex items-center justify-between pb-gutter-md border-b border-outline-variant">
+      <h2 id="new-task-title" class="font-headline text-title-lg text-on-surface-container-high" data-design-text-token="title-lg">
+        Nueva Tarjeta
+      </h2>
+      <button id="btn-close-new-task" type="button" aria-label="Cerrar formulario" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-soft-lilac hover:text-on-surface">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+      </button>
+    </header>
+
+    <form id="new-task-form" class="pt-gutter-md flex flex-col gap-gutter-md">
+      <div class="flex flex-col gap-gutter-xs">
+        <label for="new-task-name" class="font-label text-label-sm text-soft-lilac" data-design-text-token="label-sm">Título de la tarea</label>
+        <input id="new-task-name" type="text" required placeholder="Ej. Planificación Día del Libro" class="rounded-md bg-surface-container border border-outline-variant px-gutter-md py-gutter-sm text-body-md text-on-surface focus:border-sage-green focus:ring-0">
+      </div>
+
+      <div class="flex flex-col gap-gutter-xs">
+        <label for="new-task-column" class="font-label text-label-sm text-soft-lilac" data-design-text-token="label-sm">Columna</label>
+        <select id="new-task-column" class="rounded-md bg-surface-container border border-outline-variant px-gutter-md py-gutter-sm text-body-md text-on-surface focus:border-sage-green focus:ring-0">
+          <option value="pendientes">Pendientes</option>
+          <option value="gestion">En Gestión</option>
+          <option value="validar">Por Validar Dirección</option>
+          <option value="resuelto">Resuelto / Comunicado</option>
+        </select>
+      </div>
+
+      <div class="flex items-center justify-end gap-gutter-sm pt-gutter-sm">
+        <button id="btn-cancel-new-task" type="button" class="px-gutter-md py-gutter-sm rounded-full bg-surface-container text-on-surface font-label text-label-lg">
+          <span data-design-text-token="label-lg">Cancelar</span>
+        </button>
+        <button type="submit" class="px-gutter-lg py-gutter-sm rounded-full bg-primary text-on-primary font-label text-label-lg hover:bg-deep-purple">
+          <span data-design-text-token="label-lg">Crear Tarjeta</span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <script data-stitch-original-script="86f9e595342f006c===../../images/avatar_directora.jpg|||bd89767536754712===../../images/avatar_coordinador.jpg|||b302b9e5b80b121a===../../images/avatar_orientadora.jpg|||e20a4d4cc45ccc9f===../../images/avatar_secretaria.jpg">
+    (function () {
+      const TEAM = {
+        directora: { name: 'Carmen Valdés', role: 'Directora', avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrCNn1gXJVbPZbtTJ-DZxVgUQjFf6ahpQuicuc26GQ74cMLr3MUMIklus8JWUbsbjDtq9EOkqZQXe4xXZ8_T387VAst7HzH8cnoUt8zEUlm6R9oERofQdnwmR3fMuhk6DrzKPTUAgUK7J9hbxKJFfsq5J70AczJNw_az_ReSJtGeR0lTwD-niWCMcVDX8Vz-59glypQpe0l3o0VoLu7OAXcqvxOVB6VjlMtpKOG91ctYZ_g-BaRW8e3qjo0', handle: '@Carmen' },
+        coordinador: { name: 'Mateo Rojas', role: 'Coord. Académico', avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrB5Bx4Yt0jE-nR2Wirq71JQ28q1Iwf2qnEdAZnx5UyZy-by7V-s2bQ_Zv29CzZgZTtKTqaw6SaIbR3fJoupvdaunXMWgWuu19MU2DihOLHvQVsqc28A4mA3Khop7m5TqGkYnglsPbbDuCJJwKoI6FcOyeKqbcVh0REisKC0Voaz3MeIdt6nyzAOzFsSG6QoWQ6L_pAsUtvHCbc8PuXe8uYjdzNznZlkYcY0i01rVEnnlYe6DxgdZXsH0xij', handle: '@Mateo' },
+        orientadora: { name: 'Sofía Herrera', role: 'Orientadora', avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrDvacZ5qwRp1MB_Q0vPg1JRJWWS1dKkjE4x5vTERxJzgDQe1Hr5IlLCijecM3fUv0Vn_oOrvCdHfs3_-ipgLYpz6WubKPuHoQDchib3F6wRAFC-36vB9GTV83oV30HUMEGzEgi2LdOehWwn6H7Vlfn9tZjw1eG6Urbb1ZVg_7rFOiLFr3_75wt386OqwvyYNbWq0qMWWe6bC4HUqCJhAedbYcMoWtNVXtz0-w9OXFN9nRfgOK7fFO3W5EnhIA', handle: '@Sofía' },
+        secretaria: { name: 'Lucas Méndez', role: 'Secretaría', avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrD28gZ0fxufniU0lyBNCwrNSEUPctOjH4isAu0wJwAADS3BlkP2O58DdXM3iCzxYkd9ayAuQWmSp6yhCs3W6uPPlVh0ucdw0Xith13aHr6TvgUMk1L3v_F4kclsVb_VRJT-60Z0aPLtxYcvXlzjuZnHoB2Eel9ap1zePpyZGFpbXgrg7Cj0pu6iB_Ac0oEqXE_SSnAyaSBsqHlXwGdcHjyZDV-iF8t6YsAfI3okW8rGDv1i7TYjMI_sdMnD', handle: '@Lucas' }
+      };
+
+      const COLUMNS = [
+        { id: 'pendientes', title: 'Pendientes', icon: 'inbox' },
+        { id: 'gestion', title: 'En Gestión', icon: 'settings' },
+        { id: 'validar', title: 'Por Validar Dirección', icon: 'check_circle' },
+        { id: 'resuelto', title: 'Resuelto / Comunicado', icon: 'campaign' }
+      ];
+
+      const tasks = [
+        {
+          id: 't1',
+          column: 'pendientes',
+          title: 'Revisión Circulares Julio',
+          subtitle: 'Borrador de comunicados mensuales',
+          icon: 'description',
+          progress: 25,
+          assignees: ['secretaria', 'directora'],
+          description: 'Revisar redacción y fechas de las tres circulares de julio antes de enviarlas a las familias.',
+          thread: [
+            { author: 'secretaria', time: '09:15', text: 'Dejé el borrador en carpeta compartida. @Carmen cuando puedas darle una mirada.' },
+            { author: 'directora', time: '09:40', text: 'Gracias Lucas, la reviso después del bloque de las 10:00.' }
+          ]
+        },
+        {
+          id: 't2',
+          column: 'pendientes',
+          title: 'Horarios 9° B',
+          subtitle: 'Ajuste bloque laboratorio',
+          icon: 'calendar_month',
+          progress: 20,
+          assignees: ['coordinador'],
+          description: 'Reasignar el módulo de ciencias del jueves por la mañana para evitar tope con Educación Física.',
+          thread: [
+            { author: 'coordinador', time: '08:50', text: 'Estoy verificando disponibilidad de sala con el profesor de Química.' }
+          ]
+        },
+        {
+          id: 't3',
+          column: 'pendientes',
+          title: 'Reunión Apoderados 8°',
+          subtitle: 'Pauta de convivencia escolar',
+          icon: 'groups',
+          progress: 30,
+          assignees: ['orientadora', 'directora'],
+          description: 'Definir los puntos centrales de acompañamiento socioemocional para la reunión del próximo martes.',
+          thread: [
+            { author: 'orientadora', time: '10:05', text: 'Propongo incluir un espacio breve de diálogo por grupos pequeños.' }
+          ]
+        },
+        {
+          id: 't4',
+          column: 'gestion',
+          title: 'Acta Consejo Docentes',
+          subtitle: 'Consolidación de acuerdos',
+          icon: 'edit_note',
+          progress: 60,
+          assignees: ['coordinador', 'secretaria'],
+          description: 'Transcribir los acuerdos del consejo de evaluación intermedia y adjuntar listado de asistencia.',
+          thread: [
+            { author: 'secretaria', time: '11:20', text: 'Faltan solo las observaciones del departamento de Matemática.' }
+          ]
+        },
+        {
+          id: 't5',
+          column: 'gestion',
+          title: 'Aprobación Feria Ciencias',
+          subtitle: 'Presupuesto y patio central',
+          icon: 'science',
+          progress: 55,
+          assignees: ['coordinador', 'directora'],
+          description: 'Validar la lista de materiales solicitados por 1° y 2° Medio y confirmar mesas para el patio.',
+          thread: [
+            { author: 'coordinador', time: '12:10', text: '@Carmen ya está cotizado el material reciclable, queda dentro del presupuesto.' }
+          ]
+        },
+        {
+          id: 't6',
+          column: 'gestion',
+          title: 'Coordinación Salida Terreno',
+          subtitle: 'Museo de Historia Natural',
+          icon: 'directions_bus',
+          progress: 65,
+          assignees: ['orientadora', 'secretaria'],
+          description: 'Confirmar autorizaciones firmadas de 7° Básico y horario de llegada del bus escolar.',
+          thread: [
+            { author: 'orientadora', time: '13:05', text: 'Van 28 de 30 autorizaciones entregadas. Hoy cerramos recepción.' }
+          ]
+        },
+        {
+          id: 't7',
+          column: 'validar',
+          title: 'Borrador Carta Familias',
+          subtitle: 'Cierre primer semestre',
+          icon: 'mail',
+          progress: 85,
+          assignees: ['directora', 'orientadora'],
+          description: 'Carta de cierre de semestre con invitación a jornada de reflexión y fechas de vacaciones de invierno.',
+          thread: [
+            { author: 'orientadora', time: '14:15', text: '@Carmen lista la versión final con tono cercano y claro.' }
+          ]
+        },
+        {
+          id: 't8',
+          column: 'validar',
+          title: 'Rúbrica Historia I Medio',
+          subtitle: 'Proyecto investigación local',
+          icon: 'menu_book',
+          progress: 90,
+          assignees: ['coordinador'],
+          description: 'Validar criterios de evaluación formativa para el proyecto interdisciplinario de Historia y Lenguaje.',
+          thread: [
+            { author: 'coordinador', time: '14:40', text: 'Alineada con los objetivos priorizados del trimestre.' }
+          ]
+        },
+        {
+          id: 't9',
+          column: 'resuelto',
+          title: 'Notificación Ajuste Jornada',
+          subtitle: 'Enviada por plataforma escolar',
+          icon: 'schedule',
+          progress: 100,
+          assignees: ['directora'],
+          description: 'Aviso oficial sobre horario de salida anticipada por jornada de capacitación docente.',
+          thread: [
+            { author: 'directora', time: 'Ayer', text: 'Comunicado enviado y confirmado por todos los cursos.' }
+          ]
+        },
+        {
+          id: 't10',
+          column: 'resuelto',
+          title: 'Acta Final Reunión Departamental',
+          subtitle: 'Archivada y firmada',
+          icon: 'verified',
+          progress: 100,
+          assignees: ['secretaria', 'coordinador'],
+          description: 'Documento sellado con los compromisos de jefaturas de departamento para el segundo semestre.',
+          thread: [
+            { author: 'secretaria', time: 'Ayer', text: 'Firmada por todas las jefaturas y subida al repositorio.' }
+          ]
+        }
+      ];
+
+      const globalMessages = [
+        { author: 'directora', time: '09:00', text: 'Buenos días equipo. Recordatorio: reunión breve de coordinación en 10 min en sala de dirección.', type: 'sage' },
+        { author: 'coordinador', time: '09:03', text: 'Ahí estaré, llevo los horarios ajustados de 9° B.', type: 'lilac' },
+        { author: 'orientadora', time: '09:05', text: 'Perfecto, también revisamos la pauta de apoderados de 8°.', type: 'lilac' }
+      ];
+
+      let activeTaskId = null;
+      let searchTerm = '';
+
+      function renderTwigSvg(percent) {
+        const clamped = Math.max(8, Math.min(100, percent));
+        const fillWidth = Math.round((clamped / 100) * 180);
+        return `
+          <svg class="w-full h-4" viewBox="0 0 200 18" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M4 11C55 9 125 12 194 9" stroke="#C3A6D4" stroke-width="2.2" stroke-linecap="round" opacity="0.45"/>
+            <path d="M4 11C55 9 ${Math.min(fillWidth, 125)} 11 ${fillWidth} 9.5" stroke="#A2C69D" stroke-width="3" stroke-linecap="round"/>
+            ${clamped >= 25 ? '<path d="M46 10C49 5 55 4 57 7C54 10 49 11 46 10Z" fill="#A2C69D"/>' : ''}
+            ${clamped >= 55 ? '<path d="M102 10.5C105 15 111 16 113 13C110 10 105 9.5 102 10.5Z" fill="#A2C69D"/>' : ''}
+            ${clamped >= 85 ? '<path d="M156 10C159 5 165 4 167 7C164 10 159 11 156 10Z" fill="#A2C69D"/>' : ''}
+          </svg>
+        `;
+      }
+
+      function renderBoard() {
+        const grid = document.getElementById('kanban-grid');
+        grid.innerHTML = '';
+
+        COLUMNS.forEach(col => {
+          const colTasks = tasks.filter(t =>
+            t.column === col.id &&
+            (searchTerm === '' || t.title.toLowerCase().includes(searchTerm) || t.subtitle.toLowerCase().includes(searchTerm))
+          );
+
+          const colEl = document.createElement('section');
+          colEl.className = 'rounded-lg bg-surface-container/85 border border-outline-variant p-gutter-md flex flex-col gap-gutter-md';
+          colEl.setAttribute('aria-label', col.title);
+
+          // Column Header Pill
+          const headerHtml = `
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <div class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-column-header text-on-column-header">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">${col.icon}</span>
+                <h2 class="font-label text-label-lg" data-design-text-token="label-lg">${col.title}</h2>
+              </div>
+              <span class="font-mono text-mono-xs text-soft-lilac tabular-nums" data-design-text-token="mono-xs">${colTasks.length}</span>
+            </div>
+          `;
+
+          // Cards Container
+          const cardsWrap = document.createElement('div');
+          cardsWrap.className = 'flex flex-col gap-gutter-md';
+
+          colTasks.forEach(task => {
+            const cardBtn = document.createElement('div');
+            cardBtn.setAttribute('role', 'button');
+            cardBtn.setAttribute('tabindex', '0');
+            cardBtn.setAttribute('data-component-id', 'card-interactive-2');
+            cardBtn.setAttribute('data-component-type', 'card');
+            cardBtn.setAttribute('data-component-variant', 'interactive');
+            cardBtn.className = 'rounded-lg bg-pebble-card text-on-pebble-card border border-sage-green p-gutter-md shadow-sm flex flex-col gap-gutter-sm cursor-pointer transition-transform duration-state-change ease-state-change hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-soft';
+
+            const avatarsHtml = task.assignees.map(key => {
+              const member = TEAM[key];
+              return `<img src="${member.avatar}" alt="${member.name}" title="${member.name}" class="w-7 h-7 rounded-full object-cover border border-pebble-card -ml-1.5 first:ml-0">`;
+            }).join('');
+
+            cardBtn.innerHTML = `
+              <header class="flex flex-col gap-gutter-xs">
+                <h3 class="font-title text-title-md text-on-pebble-card text-balance" data-design-text-token="title-md">${task.title}</h3>
+                <p class="font-body text-body-sm text-pebble-muted" data-design-text-token="body-sm">${task.subtitle}</p>
+              </header>
+              <div class="pt-gutter-xs flex flex-col gap-gutter-xs">
+                ${renderTwigSvg(task.progress)}
+                <div class="flex items-center justify-between pt-gutter-xs">
+                  <span class="inline-flex items-center gap-gutter-xs font-mono text-mono-xs text-pebble-muted tabular-nums" data-design-text-token="mono-xs">
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">chat_bubble_outline</span>
+                    ${task.thread.length}
+                  </span>
+                  <div class="flex items-center justify-center">${avatarsHtml}</div>
+                  <span class="material-symbols-outlined text-deep-purple text-[20px]" aria-hidden="true">${task.icon}</span>
+                </div>
+              </div>
+            `;
+
+            cardBtn.addEventListener('click', () => openTaskModal(task.id));
+            cardBtn.addEventListener('keydown', (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                openTaskModal(task.id);
+              }
+            });
+
+            cardsWrap.appendChild(cardBtn);
+          });
+
+          // "+ Add another card" Footer Link with floral icon
+          const addBtn = document.createElement('button');
+          addBtn.type = 'button';
+          addBtn.className = 'inline-flex items-center gap-gutter-xs pt-gutter-xs text-soft-lilac hover:text-sage-green transition-colors duration-state-change font-body text-body-sm self-start';
+          addBtn.innerHTML = `
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">local_florist</span>
+            <span data-design-text-token="body-sm">+ Add another card</span>
+          `;
+          addBtn.addEventListener('click', () => openNewTaskModal(col.id));
+
+          colEl.innerHTML = headerHtml;
+          colEl.appendChild(cardsWrap);
+          colEl.appendChild(addBtn);
+          grid.appendChild(colEl);
+        });
+      }
+
+      function renderGlobalChat() {
+        const container = document.getElementById('global-chat-messages');
+        container.innerHTML = '';
+        globalMessages.forEach(msg => {
+          const member = TEAM[msg.author];
+          const bubbleClass = msg.type === 'sage'
+            ? 'bg-secondary text-on-secondary'
+            : 'bg-primary-soft text-on-primary-soft';
+
+          const row = document.createElement('div');
+          row.className = 'flex items-start gap-gutter-sm';
+          row.innerHTML = `
+            <img src="${member.avatar}" alt="${member.name}" class="w-8 h-8 rounded-full object-cover border border-soft-lilac shrink-0">
+            <div class="flex-1 flex flex-col gap-gutter-xs">
+              <div class="flex items-baseline justify-between gap-gutter-sm">
+                <span class="font-label text-label-sm text-on-surface-container" data-design-text-token="label-sm">${member.name}</span>
+                <span class="font-mono text-mono-xs text-soft-lilac tabular-nums" data-design-text-token="mono-xs">${msg.time}</span>
+              </div>
+              <div class="rounded-md px-gutter-md py-gutter-sm ${bubbleClass}">
+                <p class="font-body text-body-sm" data-design-text-token="body-sm">${msg.text}</p>
+              </div>
+            </div>
+          `;
+          container.appendChild(row);
+        });
+        container.scrollTop = container.scrollHeight;
+      }
+
+      function openTaskModal(taskId) {
+        activeTaskId = taskId;
+        const task = tasks.find(t => t.id === taskId);
+        if (!task) return;
+        const col = COLUMNS.find(c => c.id === task.column);
+
+        document.getElementById('task-modal-column-badge').textContent = col ? col.title : '';
+        document.getElementById('task-modal-icon').textContent = task.icon;
+        document.getElementById('task-modal-title').textContent = task.title;
+        document.getElementById('task-modal-desc').textContent = task.description;
+        document.getElementById('task-modal-progress-label').textContent = task.progress + '%';
+        document.getElementById('task-modal-twig').innerHTML = renderTwigSvg(task.progress);
+
+        const assigneesWrap = document.getElementById('task-modal-assignees');
+        assigneesWrap.innerHTML = task.assignees.map(k => {
+          const m = TEAM[k];
+          return `
+            <div class="inline-flex items-center gap-gutter-xs">
+              <img src="${m.avatar}" alt="${m.name}" class="w-7 h-7 rounded-full object-cover border border-sage-green">
+              <span class="font-body text-body-sm text-on-pebble-card" data-design-text-token="body-sm">${m.name.split(' ')[0]}</span>
+            </div>
+          `;
+        }).join('');
+
+        renderTaskThread(task);
+        document.getElementById('task-detail-modal').showModal();
+      }
+
+      function renderTaskThread(task) {
+        const wrap = document.getElementById('task-chat-messages');
+        wrap.innerHTML = '';
+        task.thread.forEach(msg => {
+          const m = TEAM[msg.author];
+          const item = document.createElement('div');
+          item.className = 'flex items-start gap-gutter-sm rounded-md bg-surface-container-high p-gutter-sm';
+          const imgBlock = msg.image
+            ? `<div class="rounded-md overflow-hidden border border-sage-green/40 mt-gutter-xs"><img src="${msg.image}" alt="Imagen adjunta" class="w-full h-28 object-cover"></div>`
+            : '';
+          item.innerHTML = `
+            <img src="${m.avatar}" alt="${m.name}" class="w-7 h-7 rounded-full object-cover shrink-0">
+            <div class="flex-1 flex flex-col gap-gutter-xs">
+              <div class="flex items-baseline justify-between">
+                <span class="font-label text-label-sm text-soft-lilac" data-design-text-token="label-sm">${m.name}</span>
+                <span class="font-mono text-mono-xs text-outline tabular-nums" data-design-text-token="mono-xs">${msg.time}</span>
+              </div>
+              <p class="font-body text-body-sm text-on-surface" data-design-text-token="body-sm">${msg.text}</p>
+              ${imgBlock}
+            </div>
+          `;
+          wrap.appendChild(item);
+        });
+        wrap.scrollTop = wrap.scrollHeight;
+      }
+
+      const boardImgBar = document.getElementById('board-image-attach-bar');
+      const boardUrlInput = document.getElementById('board-image-url-input');
+      const boardFileInput = document.getElementById('board-image-file-input');
+
+      document.getElementById('btn-board-toggle-img').addEventListener('click', () => {
+        boardImgBar.classList.toggle('hidden');
+        boardImgBar.classList.toggle('flex');
+      });
+
+      document.getElementById('btn-board-insert-url').addEventListener('click', () => {
+        const url = boardUrlInput.value.trim();
+        if (!url || !activeTaskId) return;
+        const task = tasks.find(t => t.id === activeTaskId);
+        if (!task) return;
+        const input = document.getElementById('task-chat-input');
+        task.thread.push({ author: 'directora', time: 'Ahora', text: input.value.trim() || 'Imagen compartida por URL:', image: url });
+        boardUrlInput.value = '';
+        input.value = '';
+        boardImgBar.classList.add('hidden');
+        boardImgBar.classList.remove('flex');
+        renderTaskThread(task);
+        renderBoard();
+      });
+
+      boardFileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file || !activeTaskId) return;
+        const task = tasks.find(t => t.id === activeTaskId);
+        if (!task) return;
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          const input = document.getElementById('task-chat-input');
+          task.thread.push({ author: 'directora', time: 'Ahora', text: input.value.trim() || file.name, image: ev.target.result });
+          input.value = '';
+          boardFileInput.value = '';
+          boardImgBar.classList.add('hidden');
+          boardImgBar.classList.remove('flex');
+          renderTaskThread(task);
+          renderBoard();
+        };
+        reader.readAsDataURL(file);
+      });
+
+      function openNewTaskModal(defaultColumn) {
+        if (defaultColumn) {
+          document.getElementById('new-task-column').value = defaultColumn;
+        }
+        document.getElementById('new-task-modal').showModal();
+      }
+
+      // Event Listeners
+      document.getElementById('btn-toggle-search').addEventListener('click', () => {
+        const box = document.getElementById('search-box');
+        box.classList.toggle('hidden');
+        box.classList.toggle('flex');
+        if (!box.classList.contains('hidden')) {
+          document.getElementById('search-input').focus();
+        }
+      });
+
+      document.getElementById('search-input').addEventListener('input', (e) => {
+        searchTerm = e.target.value.trim().toLowerCase();
+        renderBoard();
+      });
+
+      document.getElementById('btn-open-global-chat-fab').addEventListener('click', () => {
+        renderGlobalChat();
+        document.getElementById('global-chat-drawer').showModal();
+      });
+
+      document.getElementById('btn-open-global-chat-header').addEventListener('click', () => {
+        renderGlobalChat();
+        document.getElementById('global-chat-drawer').showModal();
+      });
+
+      document.getElementById('btn-close-global-chat').addEventListener('click', () => {
+        document.getElementById('global-chat-drawer').close();
+      });
+
+      document.getElementById('global-chat-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('global-chat-input');
+        const text = input.value.trim();
+        if (!text) return;
+        globalMessages.push({ author: 'directora', time: 'Ahora', text, type: 'sage' });
+        input.value = '';
+        renderGlobalChat();
+      });
+
+      document.getElementById('btn-close-task-modal').addEventListener('click', () => {
+        document.getElementById('task-detail-modal').close();
+      });
+
+      document.getElementById('btn-mention-member').addEventListener('click', () => {
+        const input = document.getElementById('task-chat-input');
+        input.value = (input.value + ' @Mateo ').trimStart();
+        input.focus();
+      });
+
+      document.getElementById('btn-attach-file').addEventListener('click', () => {
+        const input = document.getElementById('task-chat-input');
+        input.value = (input.value + ' [Archivo adjunto: Acta_rev.pdf]').trimStart();
+        input.focus();
+      });
+
+      document.getElementById('task-chat-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('task-chat-input');
+        const text = input.value.trim();
+        if (!text || !activeTaskId) return;
+        const task = tasks.find(t => t.id === activeTaskId);
+        if (!task) return;
+        task.thread.push({ author: 'directora', time: 'Ahora', text });
+        input.value = '';
+        renderTaskThread(task);
+        renderBoard();
+      });
+
+      document.getElementById('btn-advance-task').addEventListener('click', () => {
+        if (!activeTaskId) return;
+        const task = tasks.find(t => t.id === activeTaskId);
+        if (!task) return;
+        const idx = COLUMNS.findIndex(c => c.id === task.column);
+        if (idx >= 0 && idx < COLUMNS.length - 1) {
+          task.column = COLUMNS[idx + 1].id;
+          task.progress = Math.min(100, task.progress + 25);
+          openTaskModal(task.id);
+          renderBoard();
+        }
+      });
+
+      document.getElementById('btn-new-task').addEventListener('click', () => openNewTaskModal('pendientes'));
+      document.getElementById('btn-close-new-task').addEventListener('click', () => document.getElementById('new-task-modal').close());
+      document.getElementById('btn-cancel-new-task').addEventListener('click', () => document.getElementById('new-task-modal').close());
+
+      document.getElementById('new-task-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('new-task-name').value.trim();
+        const col = document.getElementById('new-task-column').value;
+        if (!name) return;
+        tasks.push({
+          id: 't' + Date.now(),
+          column: col,
+          title: name,
+          subtitle: 'Nueva gestión asignada',
+          icon: 'spa',
+          progress: 15,
+          assignees: ['directora'],
+          description: 'Tarea creada desde el tablero de coordinación orgánica.',
+          thread: [{ author: 'directora', time: 'Ahora', text: 'Tarjeta creada para seguimiento del equipo.' }]
+        });
+        document.getElementById('new-task-name').value = '';
+        document.getElementById('new-task-modal').close();
+        renderBoard();
+      });
+
+      // Initial render
+      renderBoard();
+    })();
+  </script>
+
+
+</body></html>

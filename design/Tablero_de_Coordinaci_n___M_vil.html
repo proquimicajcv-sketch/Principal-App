@@ -1,0 +1,353 @@
+<!DOCTYPE html><html lang="es"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dirección Secundaria — Móvil</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="83f5110551d7af1a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'mauve-slate': '#2C2C35',
+        'soft-lilac': '#C3A6D4',
+        'sage-green': '#A2C69D',
+        'deep-purple': '#9B6B9E',
+        'charcoal-ink': '#1A1A1A',
+        'surface': '#2C2C35',
+        'on-surface': '#F2EFFB',
+        'surface-container': '#363541',
+        'on-surface-container': '#F2EFFB',
+        'surface-container-high': '#434150',
+        'on-surface-container-high': '#FFFBFF',
+        'pebble-card': '#F7F3FA',
+        'on-pebble-card': '#1A1A1A',
+        'pebble-muted': '#5E5560',
+        'column-header': '#613766',
+        'on-column-header': '#FFFFFF',
+        'primary': '#613766',
+        'on-primary': '#FFFFFF',
+        'primary-soft': '#C3A6D4',
+        'on-primary-soft': '#1A1A1A',
+        'secondary': '#A2C69D',
+        'on-secondary': '#1A1A1A',
+        'secondary-container': '#2F4E2E',
+        'on-secondary-container': '#D5FBCF',
+        'outline': '#998D97',
+        'outline-variant': '#4D444C',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '14px',
+        'md': '18px',
+        'lg': '24px',
+        'xl': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '28px',
+      },
+      fontFamily: {
+        'display': ['"Lato"', 'sans-serif'],
+        'headline': ['"Lato"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '500' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '500' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '300' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-xs': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '260ms',
+        'surface-exit': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@500;600;700&amp;family=Poppins:wght@300;400;500;600&amp;family=Red+Hat+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    dialog::backdrop {
+      background-color: rgba(44, 44, 53, 0.72);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary-soft selection:text-on-primary-soft">
+
+  <div class="relative min-h-screen w-full overflow-x-hidden bg-surface flex flex-col">
+    <!-- Atmospheric Lavender Sunset Background -->
+    <div class="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrB5B7S0fB9fNfJyuO_kMV2XKzAyaRIy2Hg4NtM56qIQ-FOOaOVKD6iND9U_n-nAShXYTchD8uSziIZj6MlHXYcFDUxO2M_ejn1nSa1qZPPHB6MhxyCqQ5_LMGXej8Kn5AHIVaLiaIbfgip_G-s9Boo1GiYdrTpg13c8ve3_Lm--KfUNF0PDtHyZuAinLbr5PeFh33O5Lzo5QP7LR3NYVlZTbNHpbTevVpazLXpbqng53FJXGM51tKZTP_nF_A" alt class="w-full h-full object-cover opacity-20 blur-sm scale-105" data-stitch-original-src="93b58a4f790602fa===../../images/lavender_sunset_bg.jpg">
+      <div class="absolute inset-0 bg-surface/70"></div>
+    </div>
+
+    <!-- Mobile Top Header -->
+    <header class="relative z-20 w-full px-gutter-md pt-gutter-md pb-gutter-sm flex items-center justify-between gap-gutter-sm border-b border-outline-variant/60">
+      <div class="flex flex-col gap-gutter-xs">
+        <h1 class="font-headline text-display-lg-mobile text-on-surface tracking-tight" data-design-text-token="display-lg-mobile">
+          Dirección Secundaria
+        </h1>
+        <svg class="w-40 h-2.5 text-deep-purple opacity-90" viewBox="0 0 240 14" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M3 8.5C44 4.2 108 2.8 164 6.2C196 8.1 219 7.4 237 4.8" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity="0.85"></path>
+          <path d="M14 11.2C66 8.4 134 9.5 212 10.6" stroke="#C3A6D4" stroke-width="2.2" stroke-linecap="round" opacity="0.55"></path>
+        </svg>
+      </div>
+
+      <div class="flex items-center gap-gutter-xs shrink-0">
+        <button id="btn-mobile-search" type="button" aria-label="Buscar tarjetas" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-soft-lilac border border-outline-variant">
+          <span class="material-symbols-outlined text-[19px]" aria-hidden="true">search</span>
+        </button>
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrCNn1gXJVbPZbtTJ-DZxVgUQjFf6ahpQuicuc26GQ74cMLr3MUMIklus8JWUbsbjDtq9EOkqZQXe4xXZ8_T387VAst7HzH8cnoUt8zEUlm6R9oERofQdnwmR3fMuhk6DrzKPTUAgUK7J9hbxKJFfsq5J70AczJNw_az_ReSJtGeR0lTwD-niWCMcVDX8Vz-59glypQpe0l3o0VoLu7OAXcqvxOVB6VjlMtpKOG91ctYZ_g-BaRW8e3qjo0" alt="Directora Carmen Valdés" class="w-9 h-9 rounded-full object-cover border-2 border-soft-lilac" data-stitch-original-src="86f9e595342f006c===../../images/avatar_directora.jpg">
+      </div>
+    </header>
+
+    <!-- Collapsible Mobile Search -->
+    <div id="mobile-search-bar" class="hidden relative z-20 px-gutter-md pt-gutter-sm">
+      <input id="mobile-search-input" type="search" placeholder="Filtrar tareas..." aria-label="Filtrar tareas" class="w-full rounded-full bg-surface-container border border-outline-variant px-gutter-md py-gutter-xs text-body-sm text-on-surface placeholder:text-soft-lilac/70 focus:border-sage-green focus:ring-0">
+    </div>
+
+    <!-- Column Selector Tabs (2x2 clean grid so all 4 columns stay visible without horizontal clipping) -->
+    <nav aria-label="Columnas del tablero" class="relative z-20 px-gutter-md pt-gutter-md pb-gutter-sm">
+      <div id="mobile-tabs" class="grid grid-cols-2 gap-gutter-sm">
+        <!-- Rendered by JS -->
+      </div>
+    </nav>
+
+    <!-- Active Column Pebble Cards -->
+    <main class="relative z-10 flex-1 w-full px-gutter-md pb-24 flex flex-col gap-gutter-md">
+      <div id="mobile-cards-list" class="flex flex-col gap-gutter-md">
+        <!-- Cards rendered by JS -->
+      </div>
+
+      <button id="btn-mobile-add-card" type="button" class="inline-flex items-center gap-gutter-xs py-gutter-xs text-soft-lilac hover:text-sage-green font-body text-body-sm self-start">
+        <span class="material-symbols-outlined text-[17px]" aria-hidden="true">local_florist</span>
+        <span data-design-text-token="body-sm">+ Add another card</span>
+      </button>
+    </main>
+
+    <!-- Bottom Action Bar (Floating Pill Dock) -->
+    <div class="fixed bottom-gutter-md inset-x-gutter-md z-30 flex items-center justify-between gap-gutter-sm pointer-events-none">
+      <button id="btn-mobile-new-task" type="button" class="pointer-events-auto inline-flex items-center justify-center gap-gutter-xs h-11 px-gutter-md rounded-full bg-primary-soft text-on-primary-soft shadow-lg font-label text-label-lg">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
+        <span data-design-text-token="label-lg">Nueva Tarea</span>
+      </button>
+
+      <button id="btn-mobile-global-chat" type="button" aria-label="Abrir Canal de Coordinación" class="pointer-events-auto inline-flex items-center justify-center gap-gutter-xs h-11 px-gutter-md rounded-full bg-secondary text-on-secondary shadow-lg font-label text-label-lg">
+        <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">chat_bubble</span>
+        <span data-design-text-token="label-lg">Coordinación</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Mobile Global Chat Drawer -->
+  <dialog id="mobile-chat-drawer" class="m-0 ml-auto min-h-screen w-full max-w-sm bg-surface-container text-on-surface-container border-l border-outline-variant p-0 shadow-2xl">
+    <div class="min-h-screen flex flex-col">
+      <header class="flex items-center justify-between px-gutter-md py-gutter-md border-b border-outline-variant bg-surface-container-high">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-sage-green text-[20px]" aria-hidden="true">eco</span>
+          <h2 class="font-headline text-title-md text-on-surface-container" data-design-text-token="title-md">Canal de Coordinación</h2>
+        </div>
+        <button id="btn-close-mobile-chat" type="button" aria-label="Cerrar chat" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-soft-lilac">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+      <div class="flex-1 overflow-y-auto p-gutter-md flex flex-col gap-gutter-md">
+        <div class="flex items-start gap-gutter-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCNn1gXJVbPZbtTJ-DZxVgUQjFf6ahpQuicuc26GQ74cMLr3MUMIklus8JWUbsbjDtq9EOkqZQXe4xXZ8_T387VAst7HzH8cnoUt8zEUlm6R9oERofQdnwmR3fMuhk6DrzKPTUAgUK7J9hbxKJFfsq5J70AczJNw_az_ReSJtGeR0lTwD-niWCMcVDX8Vz-59glypQpe0l3o0VoLu7OAXcqvxOVB6VjlMtpKOG91ctYZ_g-BaRW8e3qjo0" alt="Carmen Valdés" class="w-8 h-8 rounded-full object-cover shrink-0" data-stitch-original-src="86f9e595342f006c===../../images/avatar_directora.jpg">
+          <div class="flex-1 flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-sm text-sage-green" data-design-text-token="label-sm">Carmen Valdés · 09:00</span>
+            <div class="rounded-md bg-secondary text-on-secondary px-gutter-md py-gutter-sm">
+              <p class="font-body text-body-sm" data-design-text-token="body-sm">Reunión breve de emergencia en 10 min en sala de dirección.</p>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-start gap-gutter-sm">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrB5Bx4Yt0jE-nR2Wirq71JQ28q1Iwf2qnEdAZnx5UyZy-by7V-s2bQ_Zv29CzZgZTtKTqaw6SaIbR3fJoupvdaunXMWgWuu19MU2DihOLHvQVsqc28A4mA3Khop7m5TqGkYnglsPbbDuCJJwKoI6FcOyeKqbcVh0REisKC0Voaz3MeIdt6nyzAOzFsSG6QoWQ6L_pAsUtvHCbc8PuXe8uYjdzNznZlkYcY0i01rVEnnlYe6DxgdZXsH0xij" alt="Mateo Rojas" class="w-8 h-8 rounded-full object-cover shrink-0" data-stitch-original-src="bd89767536754712===../../images/avatar_coordinador.jpg">
+          <div class="flex-1 flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-sm text-soft-lilac" data-design-text-token="label-sm">Mateo Rojas · 09:03</span>
+            <div class="rounded-md bg-primary-soft text-on-primary-soft px-gutter-md py-gutter-sm">
+              <p class="font-body text-body-sm" data-design-text-token="body-sm">Ahí estaré, llevo los horarios de 9° B.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="p-gutter-md border-t border-outline-variant bg-surface-container-high flex items-center gap-gutter-xs">
+        <input type="text" placeholder="Escribir anuncio..." aria-label="Escribir anuncio" class="flex-1 rounded-full bg-surface-container border border-outline-variant px-gutter-md py-gutter-xs text-body-sm text-on-surface">
+        <button type="button" aria-label="Enviar" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-secondary text-on-secondary">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">send</span>
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <script data-stitch-original-script="86f9e595342f006c===../../images/avatar_directora.jpg|||bd89767536754712===../../images/avatar_coordinador.jpg|||b302b9e5b80b121a===../../images/avatar_orientadora.jpg|||e20a4d4cc45ccc9f===../../images/avatar_secretaria.jpg">
+    (function () {
+      const TEAM = {
+        directora: { name: 'Carmen Valdés', avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrCNn1gXJVbPZbtTJ-DZxVgUQjFf6ahpQuicuc26GQ74cMLr3MUMIklus8JWUbsbjDtq9EOkqZQXe4xXZ8_T387VAst7HzH8cnoUt8zEUlm6R9oERofQdnwmR3fMuhk6DrzKPTUAgUK7J9hbxKJFfsq5J70AczJNw_az_ReSJtGeR0lTwD-niWCMcVDX8Vz-59glypQpe0l3o0VoLu7OAXcqvxOVB6VjlMtpKOG91ctYZ_g-BaRW8e3qjo0' },
+        coordinador: { name: 'Mateo Rojas', avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrB5Bx4Yt0jE-nR2Wirq71JQ28q1Iwf2qnEdAZnx5UyZy-by7V-s2bQ_Zv29CzZgZTtKTqaw6SaIbR3fJoupvdaunXMWgWuu19MU2DihOLHvQVsqc28A4mA3Khop7m5TqGkYnglsPbbDuCJJwKoI6FcOyeKqbcVh0REisKC0Voaz3MeIdt6nyzAOzFsSG6QoWQ6L_pAsUtvHCbc8PuXe8uYjdzNznZlkYcY0i01rVEnnlYe6DxgdZXsH0xij' },
+        orientadora: { name: 'Sofía Herrera', avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrDvacZ5qwRp1MB_Q0vPg1JRJWWS1dKkjE4x5vTERxJzgDQe1Hr5IlLCijecM3fUv0Vn_oOrvCdHfs3_-ipgLYpz6WubKPuHoQDchib3F6wRAFC-36vB9GTV83oV30HUMEGzEgi2LdOehWwn6H7Vlfn9tZjw1eG6Urbb1ZVg_7rFOiLFr3_75wt386OqwvyYNbWq0qMWWe6bC4HUqCJhAedbYcMoWtNVXtz0-w9OXFN9nRfgOK7fFO3W5EnhIA' },
+        secretaria: { name: 'Lucas Méndez', avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrD28gZ0fxufniU0lyBNCwrNSEUPctOjH4isAu0wJwAADS3BlkP2O58DdXM3iCzxYkd9ayAuQWmSp6yhCs3W6uPPlVh0ucdw0Xith13aHr6TvgUMk1L3v_F4kclsVb_VRJT-60Z0aPLtxYcvXlzjuZnHoB2Eel9ap1zePpyZGFpbXgrg7Cj0pu6iB_Ac0oEqXE_SSnAyaSBsqHlXwGdcHjyZDV-iF8t6YsAfI3okW8rGDv1i7TYjMI_sdMnD' }
+      };
+
+      const COLUMNS = [
+        { id: 'pendientes', title: 'Pendientes', icon: 'inbox' },
+        { id: 'gestion', title: 'En Gestión', icon: 'settings' },
+        { id: 'validar', title: 'Por Validar', icon: 'check_circle' },
+        { id: 'resuelto', title: 'Resuelto', icon: 'campaign' }
+      ];
+
+      const TASKS = [
+        { id: 't1', column: 'pendientes', title: 'Revisión Circulares Julio', subtitle: 'Borrador comunicados', icon: 'description', progress: 25, assignees: ['secretaria', 'directora'], comments: 2 },
+        { id: 't2', column: 'pendientes', title: 'Horarios 9° B', subtitle: 'Ajuste bloque laboratorio', icon: 'calendar_month', progress: 20, assignees: ['coordinador'], comments: 1 },
+        { id: 't3', column: 'pendientes', title: 'Reunión Apoderados 8°', subtitle: 'Pauta convivencia', icon: 'groups', progress: 30, assignees: ['orientadora', 'directora'], comments: 1 },
+        { id: 't4', column: 'gestion', title: 'Acta Consejo Docentes', subtitle: 'Consolidación acuerdos', icon: 'edit_note', progress: 60, assignees: ['coordinador', 'secretaria'], comments: 1 },
+        { id: 't5', column: 'gestion', title: 'Aprobación Feria Ciencias', subtitle: 'Presupuesto y patio', icon: 'science', progress: 55, assignees: ['coordinador', 'directora'], comments: 3 },
+        { id: 't6', column: 'gestion', title: 'Coordinación Salida Terreno', subtitle: 'Museo Historia Natural', icon: 'directions_bus', progress: 65, assignees: ['orientadora', 'secretaria'], comments: 1 },
+        { id: 't7', column: 'validar', title: 'Borrador Carta Familias', subtitle: 'Cierre primer semestre', icon: 'mail', progress: 85, assignees: ['directora', 'orientadora'], comments: 1 },
+        { id: 't8', column: 'validar', title: 'Rúbrica Historia I Medio', subtitle: 'Proyecto investigación', icon: 'menu_book', progress: 90, assignees: ['coordinador'], comments: 1 },
+        { id: 't9', column: 'resuelto', title: 'Notificación Ajuste Jornada', subtitle: 'Enviada por plataforma', icon: 'schedule', progress: 100, assignees: ['directora'], comments: 1 },
+        { id: 't10', column: 'resuelto', title: 'Acta Final Reunión', subtitle: 'Archivada y firmada', icon: 'verified', progress: 100, assignees: ['secretaria', 'coordinador'], comments: 1 }
+      ];
+
+      let activeCol = 'pendientes';
+      let query = '';
+
+      function renderTwig(pct) {
+        const w = Math.round((pct / 100) * 180);
+        return `
+          <svg class="w-full h-4" viewBox="0 0 200 18" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M4 11C55 9 125 12 194 9" stroke="#C3A6D4" stroke-width="2.2" stroke-linecap="round" opacity="0.45"/>
+            <path d="M4 11C55 9 ${Math.min(w, 125)} 11 ${w} 9.5" stroke="#A2C69D" stroke-width="3" stroke-linecap="round"/>
+            ${pct >= 25 ? '<path d="M46 10C49 5 55 4 57 7C54 10 49 11 46 10Z" fill="#A2C69D"/>' : ''}
+            ${pct >= 55 ? '<path d="M102 10.5C105 15 111 16 113 13C110 10 105 9.5 102 10.5Z" fill="#A2C69D"/>' : ''}
+            ${pct >= 85 ? '<path d="M156 10C159 5 165 4 167 7C164 10 159 11 156 10Z" fill="#A2C69D"/>' : ''}
+          </svg>
+        `;
+      }
+
+      function render() {
+        const tabs = document.getElementById('mobile-tabs');
+        tabs.innerHTML = '';
+        COLUMNS.forEach(col => {
+          const isActive = col.id === activeCol;
+          const count = TASKS.filter(t => t.column === col.id).length;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = isActive
+            ? 'flex items-center justify-between gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-column-header text-on-column-header border border-soft-lilac/40'
+            : 'flex items-center justify-between gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-surface-container text-soft-lilac border border-outline-variant';
+          btn.innerHTML = `
+            <span class="inline-flex items-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">${col.icon}</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">${col.title}</span>
+            </span>
+            <span class="font-mono text-mono-xs tabular-nums" data-design-text-token="mono-xs">${count}</span>
+          `;
+          btn.addEventListener('click', () => {
+            activeCol = col.id;
+            render();
+          });
+          tabs.appendChild(btn);
+        });
+
+        const list = document.getElementById('mobile-cards-list');
+        list.innerHTML = '';
+        const visible = TASKS.filter(t =>
+          t.column === activeCol &&
+          (query === '' || t.title.toLowerCase().includes(query) || t.subtitle.toLowerCase().includes(query))
+        );
+
+        visible.forEach(task => {
+          const card = document.createElement('article');
+          card.className = 'rounded-lg bg-pebble-card text-on-pebble-card border border-sage-green p-gutter-md shadow-sm flex flex-col gap-gutter-sm';
+          const avatars = task.assignees.map(k =>
+            `<img src="${TEAM[k].avatar}" alt="${TEAM[k].name}" class="w-7 h-7 rounded-full object-cover border border-pebble-card -ml-1.5 first:ml-0">`
+          ).join('');
+          card.innerHTML = `
+            <header class="flex flex-col gap-gutter-xs">
+              <h2 class="font-title text-title-md text-on-pebble-card" data-design-text-token="title-md">${task.title}</h2>
+              <p class="font-body text-body-sm text-pebble-muted" data-design-text-token="body-sm">${task.subtitle}</p>
+            </header>
+            <div class="flex flex-col gap-gutter-xs pt-gutter-xs">
+              ${renderTwig(task.progress)}
+              <div class="flex items-center justify-between pt-gutter-xs">
+                <span class="inline-flex items-center gap-gutter-xs font-mono text-mono-xs text-pebble-muted tabular-nums" data-design-text-token="mono-xs">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">chat_bubble_outline</span>
+                  ${task.comments}
+                </span>
+                <div class="flex items-center">${avatars}</div>
+                <span class="material-symbols-outlined text-deep-purple text-[20px]" aria-hidden="true">${task.icon}</span>
+              </div>
+            </div>
+          `;
+          list.appendChild(card);
+        });
+      }
+
+      document.getElementById('btn-mobile-search').addEventListener('click', () => {
+        const bar = document.getElementById('mobile-search-bar');
+        bar.classList.toggle('hidden');
+      });
+
+      document.getElementById('mobile-search-input').addEventListener('input', (e) => {
+        query = e.target.value.trim().toLowerCase();
+        render();
+      });
+
+      document.getElementById('btn-mobile-global-chat').addEventListener('click', () => {
+        document.getElementById('mobile-chat-drawer').showModal();
+      });
+
+      document.getElementById('btn-close-mobile-chat').addEventListener('click', () => {
+        document.getElementById('mobile-chat-drawer').close();
+      });
+
+      render();
+    })();
+  </script>
+
+
+</body></html>
