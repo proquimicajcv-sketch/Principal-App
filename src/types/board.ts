@@ -1,22 +1,74 @@
-export type TeamMemberId = 'directora' | 'coordinador' | 'orientadora' | 'secretaria';
-
 export type ColumnId = 'pendientes' | 'gestion' | 'validar' | 'resuelto';
 
-export interface TeamMember {
-  id: TeamMemberId;
-  name: string;
-  shortName: string;
-  role: string;
-  avatar: string;
-  handle: string;
-  initials: string;
-}
+export type ThemePresetId = 'lavanda' | 'salvia' | 'amatista' | 'claro';
+export type FloralIntensity = 'soft' | 'medium' | 'vivid';
+export type BubbleColor = 'sage' | 'lilac' | 'plum';
+export type RoleColor = 'primary' | 'secondary' | 'lilac' | 'deep';
 
 export interface ColumnConfig {
   id: ColumnId;
   title: string;
   mobileTitle: string;
   icon: string;
+}
+
+export interface RoleItem {
+  id: string;
+  workspaceId: string;
+  name: string;
+  rank: string;
+  level: number;
+  color: RoleColor;
+  icon: string;
+  description: string;
+  createdBy: string;
+}
+
+export interface MemberProfile {
+  id: string;
+  workspaceId: string;
+  uid: string;
+  displayName: string;
+  photoURL: string;
+  roleId: string;
+  roleName: string;
+  rank: string;
+  handle: string;
+  isAdmin: boolean;
+  status: 'active' | 'pending';
+  themePreset: ThemePresetId;
+  floralIntensity: FloralIntensity;
+  bubbleColor: BubbleColor;
+  email?: string;
+}
+
+export interface InvitationItem {
+  id: string; // lowercase email
+  workspaceId: string;
+  email: string;
+  displayName: string;
+  roleId: string;
+  roleName: string;
+  rank: string;
+  isAdmin: boolean;
+  createdBy: string;
+}
+
+export interface AdminEmailItem {
+  id: string;
+  workspaceId: string;
+  email: string;
+  displayName: string;
+  grantedBy: string;
+}
+
+export interface BoardConfig {
+  workspaceId: string;
+  pinnedAnnouncement: string;
+  coordinatorName: string;
+  coordinatorTitle: string;
+  seeded: boolean;
+  updatedBy: string;
 }
 
 export interface TaskMilestone {
@@ -28,37 +80,54 @@ export interface TaskMilestone {
 export interface TaskAttachment {
   name: string;
   size: string;
-}
-
-export interface ThreadMessage {
-  id: string;
-  author: TeamMemberId;
-  time: string;
-  text: string;
-  image?: string;
-  imageAlt?: string;
-  attachment?: string;
+  url?: string;
 }
 
 export interface TaskItem {
   id: string;
+  workspaceId: string;
   column: ColumnId;
   title: string;
   subtitle: string;
-  department?: string;
+  department: string;
   icon: string;
   progress: number;
-  assignees: TeamMemberId[];
+  assignees: string[];
   description: string;
   milestones: TaskMilestone[];
   attachments: TaskAttachment[];
-  thread: ThreadMessage[];
+  imageUrl: string;
+  commentCount: number;
+  createdBy: string;
 }
 
-export interface GlobalMessage {
+export interface TaskMessageItem {
   id: string;
-  author: TeamMemberId;
-  time: string;
+  workspaceId: string;
+  taskId: string;
+  authorId: string;
+  authorName: string;
+  authorRole: string;
+  authorPhoto: string;
   text: string;
+  imageUrl: string;
+  imageAlt: string;
+  attachment: string;
+  createdAtMs: number;
+  pending?: boolean;
+}
+
+export interface GlobalMessageItem {
+  id: string;
+  workspaceId: string;
+  authorId: string;
+  authorName: string;
+  authorRole: string;
+  authorPhoto: string;
+  text: string;
+  imageUrl: string;
+  imageAlt: string;
   type: 'sage' | 'lilac';
+  createdAtMs: number;
+  pending?: boolean;
 }

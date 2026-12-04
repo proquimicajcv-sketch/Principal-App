@@ -1,40 +1,54 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { AVAILABLE_ICONS, COLUMNS, TEAM } from '../data/initialData';
-import type { ColumnId, TeamMemberId } from '../types/board';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { AVAILABLE_ICONS, COLUMNS } from '../data/initialData';
+import { compressImageFileToDataUrl, isLikelyImageUrl } from '../lib/imageUtils';
+import type { ColumnId, MemberProfile, RoleItem } from '../types/board';
 import { Avatar } from './Avatar';
 
 interface NewTaskModalProps {
   open: boolean;
   defaultColumn: ColumnId;
-  currentUserId: TeamMemberId;
+  currentUserId: string;
+  members: MemberProfile[];
+  roles: RoleItem[];
   onClose: () => void;
   onCreate: (payload: {
     title: string;
     subtitle: string;
+    department: string;
     description: string;
     column: ColumnId;
     icon: string;
-    assignees: TeamMemberId[];
-  }) => void;
+    assignees: string[];
+    imageUrl: string;
+  }) => Promise<void>;
 }
 
 export function NewTaskModal({
   open,
   defaultColumn,
   currentUserId,
+  members,
+  roles,
   onClose,
   onCreate,
 }: NewTaskModalProps) {
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
+  const [department, setDepartment] = useState('Dirección Secundaria');
   const [description, setDescription] = useState('');
   const [column, setColumn] = useState<ColumnId>(defaultColumn);
   const [icon, setIcon] = useState('spa');
-  const [assignees, setAssignees] = useState<TeamMemberId[]>([currentUserId]);
+  const [assignees, setAssignees] = useState<string[]>([currentUserId]);
+  const [imageUrl, setImageUrl] = useState('');
+  const [saving, setSaving] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setColumn(defaultColumn);
-  }, [defaultColumn, open]);
+    if (open && assignees.length === 0 && currentUserId) {
+      setAssignees([currentUserId]);
+    }
+  }, [defaultColumn, open, currentUserId, assignees.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -47,34 +61,50 @@ export function NewTaskModal({
 
   if (!open) return null;
 
-  const toggleAssignee = (id: TeamMemberId) => {
+  const toggleAssignee = (id: string) => {
     setAssignees((prev) => {
       if (prev.includes(id)) {
         return prev.length > 1 ? prev.filter((item) => item !== id) : prev;
       }
-      return [...prev, id];
+      return [...prev, id].slice(0, 10);
     });
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleUploadImage = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const compressed = await compressImageFileToDataUrl(file, 900, 0.76);
+    setImageUrl(compressed);
+    if (fileRef.current) fileRef.current.value = '';
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmedTitle = title.trim();
     if (!trimmedTitle) return;
-    onCreate({
-      title: trimmedTitle,
-      subtitle: subtitle.trim() || 'Nueva gestión asignada',
-      description:
-        description.trim() || 'Tarea creada desde el tablero de coordinación orgánica.',
-      column,
-      icon,
-      assignees,
-    });
-    setTitle('');
-    setSubtitle('');
-    setDescription('');
-    setIcon('spa');
-    setAssignees([currentUserId]);
-    onClose();
+    setSaving(true);
+    try {
+      await onCreate({
+        title: trimmedTitle,
+        subtitle: subtitle.trim() || 'Nueva gestión asignada',
+        department: department.trim() || 'Dirección Secundaria',
+        description:
+          description.trim() || 'Tarea creada desde el tablero de coordinación orgánica.',
+        column,
+        icon,
+        assignees,
+        imageUrl: imageUrl.trim(),
+      });
+      setTitle('');
+      setSubtitle('');
+      setDescription('');
+      setImageUrl('');
+      setIcon('spa');
+      setAssignees([currentUserId]);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -87,14 +117,14 @@ export function NewTaskModal({
         aria-modal="true"
         aria-labelledby="new-task-title"
         onClick={(e) => e.stopPropagation()}
-        className="rounded-[28px] bg-surface-container-high text-on-surface-container-high border border-outline-variant p-6 max-w-lg w-full shadow-2xl"
+        className="rounded-[28px] bg-surface-container-high text-on-surface-container-high border border-outline-variant p-6 max-w-lg w-full max-h-[92vh] overflow-y-auto organic-scroll shadow-2xl"
       >
         <header className="flex items-center justify-between pb-4 border-b border-outline-variant">
           <h2
             id="new-task-title"
             className="font-headline text-[18px] leading-[24px] font-medium text-on-surface-container-high"
           >
-            Nueva Tarjeta
+            Nueva Tarjeta y Asignación
           </h2>
           <button
             type="button"
@@ -127,22 +157,27 @@ export function NewTaskModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex flex-col gap-1">
-              <label htmlFor="new-task-subtitle" className="font-label text-[11px] text-soft-lilac">
-                Subtítulo breve
+              <label htmlFor="new-task-dept" className="font-label text-[11px] text-soft-lilac">
+                Área / Comité / Rol
               </label>
-              <input
-                id="new-task-subtitle"
-                type="text"
-                value={subtitle}
-                onChange={(e) => setSubtitle(e.target.value)}
-                placeholder="Ej. Biblioteca y Lenguaje"
-                className="rounded-[18px] bg-surface-container border border-outline-variant px-4 py-2 text-[13px] text-on-surface placeholder:text-soft-lilac/50 focus:border-sage-green focus:outline-none"
-              />
+              <select
+                id="new-task-dept"
+                value={department}
+                onChange={(e) => setDepartment(e.target.value)}
+                className="rounded-[18px] bg-surface-container border border-outline-variant px-4 py-2 text-[13px] text-on-surface focus:border-sage-green focus:outline-none"
+              >
+                <option value="Dirección Secundaria">Dirección Secundaria</option>
+                {roles.map((r) => (
+                  <option key={r.id} value={`${r.name} · ${r.rank}`}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="flex flex-col gap-1">
               <label htmlFor="new-task-column" className="font-label text-[11px] text-soft-lilac">
-                Columna
+                Columna inicial
               </label>
               <select
                 id="new-task-column"
@@ -160,6 +195,20 @@ export function NewTaskModal({
           </div>
 
           <div className="flex flex-col gap-1">
+            <label htmlFor="new-task-subtitle" className="font-label text-[11px] text-soft-lilac">
+              Subtítulo breve
+            </label>
+            <input
+              id="new-task-subtitle"
+              type="text"
+              value={subtitle}
+              onChange={(e) => setSubtitle(e.target.value)}
+              placeholder="Ej. Comité Evaluación · Revisión semestral"
+              className="rounded-[18px] bg-surface-container border border-outline-variant px-4 py-2 text-[13px] text-on-surface placeholder:text-soft-lilac/50 focus:border-sage-green focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
             <label htmlFor="new-task-desc" className="font-label text-[11px] text-soft-lilac">
               Descripción
             </label>
@@ -173,24 +222,69 @@ export function NewTaskModal({
             />
           </div>
 
+          {/* Optional cover image URL or file upload with live preview */}
           <div className="flex flex-col gap-1.5">
-            <span className="font-label text-[11px] text-soft-lilac">Responsables</span>
+            <label className="font-label text-[11px] text-soft-lilac">
+              Imagen o URL de referencia (opcional)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="url"
+                value={imageUrl.startsWith('data:image/') ? '(Imagen cargada desde dispositivo)' : imageUrl}
+                onChange={(e) => setImageUrl(e.target.value)}
+                placeholder="https://... (se visualiza en tiempo real)"
+                className="flex-1 rounded-full bg-surface-container border border-outline-variant px-4 py-1.5 text-[12px] text-on-surface placeholder:text-soft-lilac/50 focus:border-sage-green focus:outline-none"
+              />
+              <label className="cursor-pointer inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-primary-soft text-on-primary-soft text-[11px] font-label font-medium whitespace-nowrap hover:bg-sage-green transition-colors">
+                <span className="material-symbols-outlined text-[15px]">upload</span>
+                <span>Subir</span>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleUploadImage}
+                  className="hidden"
+                />
+              </label>
+            </div>
+            {isLikelyImageUrl(imageUrl) && (
+              <div className="rounded-[14px] overflow-hidden border border-sage-green/50 mt-1">
+                <img
+                  src={imageUrl}
+                  alt="Vista previa de tarjeta"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-24 object-cover"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Dynamic Team Assignees */}
+          <div className="flex flex-col gap-1.5">
+            <span className="font-label text-[11px] text-soft-lilac">
+              Asignar a integrantes del equipo
+            </span>
             <div className="flex flex-wrap gap-2">
-              {Object.values(TEAM).map((member) => {
-                const selected = assignees.includes(member.id);
+              {members.map((member) => {
+                const selected = assignees.includes(member.uid);
                 return (
                   <button
-                    key={member.id}
+                    key={member.uid}
                     type="button"
-                    onClick={() => toggleAssignee(member.id)}
+                    onClick={() => toggleAssignee(member.uid)}
                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-label border transition-colors ${
                       selected
                         ? 'bg-secondary text-on-secondary border-secondary'
                         : 'bg-surface-container text-soft-lilac border-outline-variant hover:text-on-surface'
                     }`}
                   >
-                    <Avatar member={member} sizeClass="w-5 h-5" borderClass="border-0" />
-                    <span>{member.shortName}</span>
+                    <Avatar
+                      name={member.displayName}
+                      photoURL={member.photoURL}
+                      sizeClass="w-5 h-5"
+                      borderClass="border-0"
+                    />
+                    <span>{member.displayName.split(' ')[0]}</span>
                   </button>
                 );
               })}
@@ -230,9 +324,10 @@ export function NewTaskModal({
             </button>
             <button
               type="submit"
-              className="px-6 py-2 rounded-full bg-primary text-on-primary font-label text-[14px] font-medium hover:bg-deep-purple transition-colors"
+              disabled={saving}
+              className="px-6 py-2 rounded-full bg-primary text-on-primary font-label text-[14px] font-medium hover:bg-deep-purple transition-colors disabled:opacity-60"
             >
-              Crear Tarjeta
+              {saving ? 'Creando...' : 'Crear Tarjeta'}
             </button>
           </div>
         </form>

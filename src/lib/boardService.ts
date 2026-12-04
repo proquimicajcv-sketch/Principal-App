@@ -1,0 +1,817 @@
+import type { User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  increment,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  DEFAULT_ROLES_SEED,
+  DHYLANA_PROVISIONAL_AVATAR_URL,
+  GENERAL_COORDINATOR_NAME,
+  GENERAL_COORDINATOR_TITLE,
+  INITIAL_PINNED_ANNOUNCEMENT,
+  SCIENCE_FAIR_PLAN_URL,
+} from '../data/initialData';
+import type {
+  BubbleColor,
+  ColumnId,
+  FloralIntensity,
+  MemberProfile,
+  RoleColor,
+  TaskAttachment,
+  TaskItem,
+  TaskMilestone,
+  ThemePresetId,
+} from '../types/board';
+import { BOOTSTRAP_ADMIN_EMAIL, db, WORKSPACE_ID } from './firebase';
+import { handleFirestoreError, OperationType } from './firestoreError';
+
+function sanitizeId(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 60);
+}
+
+function buildHandle(name: string): string {
+  const first = name
+    .replace(/^(Lic\.?|Prof\.?|Dra?\.?|MSc\.?)\s+/i, '')
+    .trim()
+    .split(/\s+/)[0];
+  const clean = (first || 'Usuario').replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñ0-9]/g, '').slice(0, 20);
+  return `@${clean || 'Usuario'}`;
+}
+
+export async function checkIsUserAdmin(user: User): Promise<boolean> {
+  const email = (user.email ?? '').trim().toLowerCase();
+  if (email === BOOTSTRAP_ADMIN_EMAIL) return true;
+
+  try {
+    const adminUidSnap = await getDoc(doc(db, 'admins', user.uid));
+    if (adminUidSnap.exists()) return true;
+  } catch {
+    // Non-admin read fails or doesn't exist
+  }
+
+  if (email) {
+    try {
+      const adminEmailSnap = await getDoc(doc(db, 'adminEmails', email));
+      if (adminEmailSnap.exists()) return true;
+    } catch {
+      // Not listed as admin email
+    }
+  }
+
+  return false;
+}
+
+export async function ensureUserRegistered(user: User): Promise<{ isAdmin: boolean }> {
+  const uid = user.uid;
+  const email = (user.email ?? '').trim().toLowerCase();
+  const isAdmin = await checkIsUserAdmin(user);
+
+  const memberRef = doc(db, 'members', uid);
+  const privateRef = doc(db, 'memberPrivate', uid);
+
+  let memberSnap;
+  try {
+    memberSnap = await getDoc(memberRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `members/${uid}`);
+  }
+
+  if (!memberSnap.exists()) {
+    let roleId = 'pendiente';
+    let roleName = 'Cuenta Nueva';
+    let rank = 'Pendiente de asignación';
+    let status: 'active' | 'pending' = 'pending';
+    let displayName = (user.displayName || email.split('@')[0] || 'Usuario').slice(0, 120);
+    let photoURL = (user.photoURL || '').slice(0, 1000);
+
+    // Check if there's a pre-assigned invitation for this email
+    if (email) {
+      try {
+        const invSnap = await getDoc(doc(db, 'invitations', email));
+        if (invSnap.exists()) {
+          const inv = invSnap.data();
+          roleId = String(inv.roleId || 'secretaria');
+          roleName = String(inv.roleName || 'Secretaría');
+          rank = String(inv.rank || 'Gestión Administrativa');
+          status = 'active';
+          if (inv.displayName) displayName = String(inv.displayName).slice(0, 120);
+        }
+      } catch {
+        // Ignore if no invitation
+      }
+    }
+
+    if (isAdmin) {
+      status = 'active';
+      if (roleId === 'pendiente') {
+        roleId = email === BOOTSTRAP_ADMIN_EMAIL ? 'co_coordinacion' : 'directora_secundaria';
+        roleName =
+          email === BOOTSTRAP_ADMIN_EMAIL ? 'Co-Coordinación' : 'Directora Secundaria';
+        rank = 'Coordinación General';
+      }
+      if (!photoURL && roleId === 'directora_secundaria') {
+        photoURL = DHYLANA_PROVISIONAL_AVATAR_URL;
+      }
+    }
+
+    const memberPayload = {
+      workspaceId: WORKSPACE_ID,
+      uid,
+      displayName,
+      photoURL,
+      roleId,
+      roleName,
+      rank,
+      handle: buildHandle(displayName),
+      isAdmin,
+      status,
+      themePreset: 'lavanda' as ThemePresetId,
+      floralIntensity: 'medium' as FloralIntensity,
+      bubbleColor: 'sage' as BubbleColor,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      await setDoc(memberRef, memberPayload);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `members/${uid}`);
+    }
+  } else if (isAdmin) {
+    const data = memberSnap.data();
+    if (!data.isAdmin || data.status !== 'active') {
+      try {
+        await updateDoc(memberRef, {
+          isAdmin: true,
+          status: 'active',
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `members/${uid}`);
+      }
+    }
+  }
+
+  // Ensure private email record exists so Admins can identify registered accounts
+  if (email) {
+    try {
+      const privSnap = await getDoc(privateRef);
+      if (!privSnap.exists()) {
+        await setDoc(privateRef, {
+          workspaceId: WORKSPACE_ID,
+          uid,
+          email,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `memberPrivate/${uid}`);
+    }
+  }
+
+  // If this admin is first to boot the workspace, seed initial roles, Lic. Dhylana Céspedes profile, & starter tasks once
+  if (isAdmin) {
+    await seedWorkspaceIfEmpty(user);
+  }
+
+  return { isAdmin };
+}
+
+async function seedWorkspaceIfEmpty(user: User): Promise<void> {
+  const configRef = doc(db, 'config', 'board');
+  let configSnap;
+  try {
+    configSnap = await getDoc(configRef);
+  } catch {
+    return;
+  }
+
+  if (configSnap.exists() && configSnap.data()?.seeded === true) {
+    return;
+  }
+
+  const batch = writeBatch(db);
+
+  batch.set(configRef, {
+    workspaceId: WORKSPACE_ID,
+    pinnedAnnouncement: INITIAL_PINNED_ANNOUNCEMENT,
+    coordinatorName: GENERAL_COORDINATOR_NAME,
+    coordinatorTitle: GENERAL_COORDINATOR_TITLE,
+    seeded: true,
+    updatedBy: user.uid,
+    updatedAt: serverTimestamp(),
+  });
+
+  // Seed default roles
+  for (const role of DEFAULT_ROLES_SEED) {
+    batch.set(doc(db, 'roles', role.id), {
+      workspaceId: WORKSPACE_ID,
+      name: role.name,
+      rank: role.rank,
+      level: role.level,
+      color: role.color,
+      icon: role.icon,
+      description: role.description,
+      createdBy: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  // Seed Lic. Dhylana Céspedes provisional profile card in roster
+  batch.set(doc(db, 'members', 'lic_dhylana_cespedes'), {
+    workspaceId: WORKSPACE_ID,
+    uid: 'lic_dhylana_cespedes',
+    displayName: GENERAL_COORDINATOR_NAME,
+    photoURL: DHYLANA_PROVISIONAL_AVATAR_URL,
+    roleId: 'directora_secundaria',
+    roleName: 'Directora Secundaria',
+    rank: 'Coordinación General',
+    handle: '@Dhylana',
+    isAdmin: true,
+    status: 'active',
+    themePreset: 'lavanda',
+    floralIntensity: 'medium',
+    bubbleColor: 'sage',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  // Seed 4 starter tasks (1 per column, <= 10 docs total)
+  const starterTasks: Array<{
+    id: string;
+    column: ColumnId;
+    title: string;
+    subtitle: string;
+    department: string;
+    icon: string;
+    progress: number;
+    description: string;
+    imageUrl: string;
+    milestones: TaskMilestone[];
+    attachments: TaskAttachment[];
+  }> = [
+    {
+      id: 't_circulares',
+      column: 'pendientes',
+      title: 'Revisión Circulares Mensuales',
+      subtitle: 'Secretaría · Comunicados a familias',
+      department: 'Secretaría · Dirección Secundaria',
+      icon: 'description',
+      progress: 30,
+      description:
+        'Revisar redacción y fechas clave de las circulares antes de la firma de Lic. Dhylana Céspedes.',
+      imageUrl: '',
+      milestones: [
+        { id: 'm1', label: 'Redactar borrador en Secretaría', done: true },
+        { id: 'm2', label: 'Visto bueno Dirección Secundaria', done: false },
+        { id: 'm3', label: 'Difusión oficial a apoderados', done: false },
+      ],
+      attachments: [{ name: 'Circulares_Borrador.pdf', size: '185 KB' }],
+    },
+    {
+      id: 't_feria_ciencias',
+      column: 'gestion',
+      title: 'Aprobación Feria de Ciencias',
+      subtitle: 'Comité Evaluación · Patio central',
+      department: 'Comité Evaluación · 1° y 2° Medio',
+      icon: 'science',
+      progress: 65,
+      description:
+        'Validar lista de materiales, distribución de mesas en el patio central y protocolo de evaluación formativa.',
+      imageUrl: SCIENCE_FAIR_PLAN_URL,
+      milestones: [
+        { id: 'm4', label: 'Cotización de materiales reciclables', done: true },
+        { id: 'm5', label: 'Confirmación de estudiantes guías', done: true },
+        { id: 'm6', label: 'Aprobación final plano del patio', done: false },
+      ],
+      attachments: [{ name: 'Presupuesto_Feria.pdf', size: '240 KB' }],
+    },
+    {
+      id: 't_rubrica_eval',
+      column: 'validar',
+      title: 'Rúbrica Comité Evaluación',
+      subtitle: 'Criterios interdisciplinarios',
+      department: 'Comité Evaluación · Dirección',
+      icon: 'fact_check',
+      progress: 85,
+      description:
+        'Validar criterios de evaluación formativa del trimestre para publicación oficial al cuerpo docente.',
+      imageUrl: '',
+      milestones: [
+        { id: 'm7', label: 'Alinear indicadores por asignatura', done: true },
+        { id: 'm8', label: 'Revisión Comité Evaluación', done: true },
+        { id: 'm9', label: 'Validación final Dirección Secundaria', done: false },
+      ],
+      attachments: [{ name: 'Rubrica_Evaluacion.pdf', size: '210 KB' }],
+    },
+    {
+      id: 't_acta_consejo',
+      column: 'resuelto',
+      title: 'Acta Consejo Directivo',
+      subtitle: 'Archivada y comunicada',
+      department: 'Dirección Secundaria · Secretaría',
+      icon: 'verified',
+      progress: 100,
+      description:
+        'Acuerdos firmados del equipo directivo y plan de coordinación del periodo escolar.',
+      imageUrl: '',
+      milestones: [
+        { id: 'm10', label: 'Consolidar acuerdos de jefaturas', done: true },
+        { id: 'm11', label: 'Firma Lic. Dhylana Céspedes', done: true },
+      ],
+      attachments: [{ name: 'Acta_Directiva_Firmada.pdf', size: '310 KB' }],
+    },
+  ];
+
+  for (const t of starterTasks) {
+    batch.set(doc(db, 'tasks', t.id), {
+      workspaceId: WORKSPACE_ID,
+      column: t.column,
+      title: t.title,
+      subtitle: t.subtitle,
+      department: t.department,
+      icon: t.icon,
+      progress: t.progress,
+      assignees: ['lic_dhylana_cespedes', user.uid],
+      description: t.description,
+      milestones: t.milestones,
+      attachments: t.attachments,
+      imageUrl: t.imageUrl,
+      commentCount: 0,
+      createdBy: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  // Welcome message in global coordination channel
+  batch.set(doc(db, 'globalMessages', 'gm_welcome'), {
+    workspaceId: WORKSPACE_ID,
+    authorId: user.uid,
+    authorName: GENERAL_COORDINATOR_NAME,
+    authorRole: 'Directora Secundaria',
+    authorPhoto: DHYLANA_PROVISIONAL_AVATAR_URL,
+    text: 'Bienvenidos al Canal de Coordinación en tiempo real de Dirección Secundaria. Aquí compartimos avisos rápidos, imágenes y seguimiento diario.',
+    imageUrl: '',
+    imageAlt: '',
+    type: 'sage',
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'workspace_seed');
+  }
+}
+
+// ====================
+// Board Config
+// ====================
+export async function updatePinnedAnnouncement(text: string, uid: string): Promise<void> {
+  const path = 'config/board';
+  try {
+    await updateDoc(doc(db, 'config', 'board'), {
+      pinnedAnnouncement: text.trim().slice(0, 500),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// ====================
+// Custom Roles Management (Admin Only)
+// ====================
+export async function createCustomRole(payload: {
+  name: string;
+  rank: string;
+  level: number;
+  color: RoleColor;
+  icon: string;
+  description: string;
+  createdBy: string;
+}): Promise<void> {
+  const id = `${sanitizeId(payload.name) || 'rol'}_${Date.now().toString(36)}`;
+  const path = `roles/${id}`;
+  try {
+    await setDoc(doc(db, 'roles', id), {
+      workspaceId: WORKSPACE_ID,
+      name: payload.name.trim().slice(0, 60),
+      rank: payload.rank.trim().slice(0, 60),
+      level: Math.max(1, Math.min(10, Math.round(payload.level))),
+      color: payload.color,
+      icon: payload.icon.slice(0, 40),
+      description: payload.description.trim().slice(0, 240),
+      createdBy: payload.createdBy,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteCustomRole(roleId: string): Promise<void> {
+  const path = `roles/${roleId}`;
+  try {
+    await deleteDoc(doc(db, 'roles', roleId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ====================
+// Members, Invitations & Admin Privileges
+// ====================
+export async function inviteOrPreassignMember(payload: {
+  email: string;
+  displayName: string;
+  roleId: string;
+  roleName: string;
+  rank: string;
+  isAdmin: boolean;
+  createdBy: string;
+}): Promise<void> {
+  const email = payload.email.trim().toLowerCase();
+  if (!email) return;
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'invitations', email), {
+    workspaceId: WORKSPACE_ID,
+    email,
+    displayName: payload.displayName.trim().slice(0, 120),
+    roleId: payload.roleId,
+    roleName: payload.roleName.slice(0, 60),
+    rank: payload.rank.trim().slice(0, 60),
+    isAdmin: payload.isAdmin,
+    createdBy: payload.createdBy,
+    createdAt: serverTimestamp(),
+  });
+
+  if (payload.isAdmin) {
+    batch.set(doc(db, 'adminEmails', email), {
+      workspaceId: WORKSPACE_ID,
+      email,
+      displayName: payload.displayName.trim().slice(0, 120),
+      grantedBy: payload.createdBy,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `invitations/${email}`);
+  }
+}
+
+export async function deleteInvitation(email: string, removeAdminEmail = false): Promise<void> {
+  const clean = email.trim().toLowerCase();
+  try {
+    await deleteDoc(doc(db, 'invitations', clean));
+    if (removeAdminEmail) {
+      await deleteDoc(doc(db, 'adminEmails', clean));
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `invitations/${clean}`);
+  }
+}
+
+export async function assignMemberRoleAndRank(payload: {
+  memberId: string;
+  roleId: string;
+  roleName: string;
+  rank: string;
+  isAdmin: boolean;
+  status: 'active' | 'pending';
+  grantedBy: string;
+  memberEmail?: string;
+  displayName?: string;
+  photoURL?: string;
+}): Promise<void> {
+  const path = `members/${payload.memberId}`;
+  const updateData: Record<string, unknown> = {
+    roleId: payload.roleId.slice(0, 128),
+    roleName: payload.roleName.slice(0, 60),
+    rank: payload.rank.trim().slice(0, 60),
+    isAdmin: payload.isAdmin,
+    status: payload.status,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (typeof payload.displayName === 'string' && payload.displayName.trim()) {
+    updateData.displayName = payload.displayName.trim().slice(0, 120);
+  }
+  if (typeof payload.photoURL === 'string') {
+    updateData.photoURL = payload.photoURL.slice(0, 220000);
+  }
+
+  try {
+    await updateDoc(doc(db, 'members', payload.memberId), updateData);
+
+    // Sync trusted admins registry when promoting/demoting real authenticated UIDs
+    if (!payload.memberId.startsWith('lic_')) {
+      const adminRef = doc(db, 'admins', payload.memberId);
+      if (payload.isAdmin) {
+        await setDoc(adminRef, {
+          uid: payload.memberId,
+          grantedBy: payload.grantedBy,
+          createdAt: serverTimestamp(),
+        });
+      } else {
+        await deleteDoc(adminRef);
+      }
+    }
+
+    if (payload.memberEmail) {
+      const cleanEmail = payload.memberEmail.trim().toLowerCase();
+      if (payload.isAdmin) {
+        await setDoc(doc(db, 'adminEmails', cleanEmail), {
+          workspaceId: WORKSPACE_ID,
+          email: cleanEmail,
+          displayName: (payload.displayName || cleanEmail).slice(0, 120),
+          grantedBy: payload.grantedBy,
+          createdAt: serverTimestamp(),
+        });
+      } else if (cleanEmail !== BOOTSTRAP_ADMIN_EMAIL) {
+        await deleteDoc(doc(db, 'adminEmails', cleanEmail));
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// Self-service "Mi Perfil" update (photo, name, handle, theme, floral intensity, chat bubble color)
+export async function updateOwnProfilePreferences(
+  uid: string,
+  payload: {
+    displayName: string;
+    handle: string;
+    photoURL: string;
+    themePreset: ThemePresetId;
+    floralIntensity: FloralIntensity;
+    bubbleColor: BubbleColor;
+  }
+): Promise<void> {
+  const path = `members/${uid}`;
+  const cleanHandle = payload.handle.trim().startsWith('@')
+    ? payload.handle.trim().slice(0, 40)
+    : `@${payload.handle.trim().slice(0, 39)}`;
+
+  try {
+    await updateDoc(doc(db, 'members', uid), {
+      displayName: payload.displayName.trim().slice(0, 120),
+      handle: cleanHandle || '@Usuario',
+      photoURL: payload.photoURL.slice(0, 220000),
+      themePreset: payload.themePreset,
+      floralIntensity: payload.floralIntensity,
+      bubbleColor: payload.bubbleColor,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateMemberPhotoAsAdmin(memberId: string, photoURL: string): Promise<void> {
+  const path = `members/${memberId}`;
+  try {
+    await updateDoc(doc(db, 'members', memberId), {
+      photoURL: photoURL.slice(0, 220000),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// ====================
+// Tasks CRUD & Real-Time Updates
+// ====================
+export async function createTaskInFirestore(payload: {
+  title: string;
+  subtitle: string;
+  department: string;
+  description: string;
+  column: ColumnId;
+  icon: string;
+  assignees: string[];
+  imageUrl: string;
+  createdBy: string;
+}): Promise<string> {
+  const id = `t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const path = `tasks/${id}`;
+
+  const defaultProgress =
+    payload.column === 'resuelto'
+      ? 100
+      : payload.column === 'validar'
+        ? 85
+        : payload.column === 'gestion'
+          ? 45
+          : 15;
+
+  try {
+    await setDoc(doc(db, 'tasks', id), {
+      workspaceId: WORKSPACE_ID,
+      column: payload.column,
+      title: payload.title.trim().slice(0, 140),
+      subtitle: (payload.subtitle.trim() || 'Nueva gestión asignada').slice(0, 160),
+      department: (payload.department.trim() || 'Dirección Secundaria').slice(0, 120),
+      icon: payload.icon.slice(0, 40),
+      progress: defaultProgress,
+      assignees: payload.assignees.slice(0, 10),
+      description: (
+        payload.description.trim() || 'Tarea creada desde el tablero de coordinación orgánica.'
+      ).slice(0, 2000),
+      milestones: [
+        { id: `m_${Date.now()}_1`, label: 'Definir alcance y responsables', done: true },
+        { id: `m_${Date.now()}_2`, label: 'Revisar avances con Dirección', done: false },
+      ],
+      attachments: [],
+      imageUrl: payload.imageUrl.trim().slice(0, 220000),
+      commentCount: 0,
+      createdBy: payload.createdBy,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateTaskStage(
+  task: TaskItem,
+  nextColumn: ColumnId
+): Promise<void> {
+  const path = `tasks/${task.id}`;
+  const nextProgress =
+    nextColumn === 'resuelto'
+      ? 100
+      : nextColumn === 'validar'
+        ? Math.max(task.progress, 85)
+        : nextColumn === 'gestion'
+          ? Math.min(Math.max(task.progress, 50), 75)
+          : 25;
+
+  try {
+    await updateDoc(doc(db, 'tasks', task.id), {
+      column: nextColumn,
+      progress: nextProgress,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateTaskMilestones(
+  taskId: string,
+  milestones: TaskMilestone[]
+): Promise<void> {
+  const path = `tasks/${taskId}`;
+  const bounded = milestones.slice(0, 20);
+  const doneCount = bounded.filter((m) => m.done).length;
+  const progress =
+    bounded.length > 0 ? Math.max(15, Math.round((doneCount / bounded.length) * 100)) : 25;
+
+  try {
+    await updateDoc(doc(db, 'tasks', taskId), {
+      milestones: bounded,
+      progress,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateTaskAssignees(taskId: string, assignees: string[]): Promise<void> {
+  const path = `tasks/${taskId}`;
+  try {
+    await updateDoc(doc(db, 'tasks', taskId), {
+      assignees: assignees.slice(0, 10),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateTaskCoverImage(taskId: string, imageUrl: string): Promise<void> {
+  const path = `tasks/${taskId}`;
+  try {
+    await updateDoc(doc(db, 'tasks', taskId), {
+      imageUrl: imageUrl.trim().slice(0, 220000),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTaskInFirestore(taskId: string): Promise<void> {
+  const path = `tasks/${taskId}`;
+  try {
+    await deleteDoc(doc(db, 'tasks', taskId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ====================
+// Real-Time Task Thread & Global Chat
+// ====================
+export async function sendTaskThreadMessage(payload: {
+  taskId: string;
+  author: MemberProfile;
+  text: string;
+  imageUrl?: string;
+  imageAlt?: string;
+  attachment?: string;
+}): Promise<void> {
+  const msgId = `tm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const path = `tasks/${payload.taskId}/messages/${msgId}`;
+  const shortPhoto =
+    payload.author.photoURL.length <= 1000 ? payload.author.photoURL : '';
+
+  const batch = writeBatch(db);
+  batch.set(doc(collection(db, 'tasks', payload.taskId, 'messages'), msgId), {
+    workspaceId: WORKSPACE_ID,
+    taskId: payload.taskId,
+    authorId: payload.author.uid,
+    authorName: payload.author.displayName.slice(0, 120),
+    authorRole: payload.author.roleName.slice(0, 60),
+    authorPhoto: shortPhoto,
+    text: payload.text.trim().slice(0, 2000),
+    imageUrl: (payload.imageUrl || '').trim().slice(0, 220000),
+    imageAlt: (payload.imageAlt || '').trim().slice(0, 160),
+    attachment: (payload.attachment || '').trim().slice(0, 160),
+    createdAt: serverTimestamp(),
+  });
+
+  batch.update(doc(db, 'tasks', payload.taskId), {
+    commentCount: increment(1),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function sendGlobalChatMessage(payload: {
+  author: MemberProfile;
+  text: string;
+  imageUrl?: string;
+  imageAlt?: string;
+  pinAsAnnouncement?: boolean;
+}): Promise<void> {
+  const msgId = `gm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const path = `globalMessages/${msgId}`;
+  const shortPhoto =
+    payload.author.photoURL.length <= 1000 ? payload.author.photoURL : '';
+
+  try {
+    await setDoc(doc(db, 'globalMessages', msgId), {
+      workspaceId: WORKSPACE_ID,
+      authorId: payload.author.uid,
+      authorName: payload.author.displayName.slice(0, 120),
+      authorRole: payload.author.roleName.slice(0, 60),
+      authorPhoto: shortPhoto,
+      text: payload.text.trim().slice(0, 2000),
+      imageUrl: (payload.imageUrl || '').trim().slice(0, 220000),
+      imageAlt: (payload.imageAlt || '').trim().slice(0, 160),
+      type: payload.author.isAdmin ? 'sage' : 'lilac',
+      createdAt: serverTimestamp(),
+    });
+
+    if (payload.pinAsAnnouncement && payload.author.isAdmin && payload.text.trim()) {
+      await updatePinnedAnnouncement(payload.text.trim(), payload.author.uid);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}

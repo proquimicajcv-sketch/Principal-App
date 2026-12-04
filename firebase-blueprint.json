@@ -1,0 +1,217 @@
+{
+  "entities": {
+    "BoardConfig": {
+      "title": "BoardConfig",
+      "description": "Workspace global configuration and pinned coordination announcement.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64 },
+        "pinnedAnnouncement": { "type": "string", "maxLength": 500 },
+        "coordinatorName": { "type": "string", "maxLength": 120 },
+        "coordinatorTitle": { "type": "string", "maxLength": 120 },
+        "seeded": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "pinnedAnnouncement", "coordinatorName", "coordinatorTitle", "seeded", "updatedBy", "updatedAt"]
+    },
+    "Role": {
+      "title": "Role",
+      "description": "Custom institutional role and rank created by general coordinators.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "rank": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "level": { "type": "number" },
+        "color": { "type": "string", "enum": ["primary", "secondary", "lilac", "deep"] },
+        "icon": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 240 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "name", "rank", "level", "color", "icon", "description", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Public team member profile without PII.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 220000 },
+        "roleId": { "type": "string", "maxLength": 128 },
+        "roleName": { "type": "string", "maxLength": 60 },
+        "rank": { "type": "string", "maxLength": 60 },
+        "handle": { "type": "string", "maxLength": 40 },
+        "isAdmin": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "pending"] },
+        "themePreset": { "type": "string", "enum": ["lavanda", "salvia", "amatista", "claro"] },
+        "floralIntensity": { "type": "string", "enum": ["soft", "medium", "vivid"] },
+        "bubbleColor": { "type": "string", "enum": ["sage", "lilac", "plum"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "uid", "displayName", "photoURL", "roleId", "roleName", "rank", "handle", "isAdmin", "status", "themePreset", "floralIntensity", "bubbleColor", "createdAt", "updatedAt"]
+    },
+    "MemberPrivate": {
+      "title": "MemberPrivate",
+      "description": "Private PII document for a registered member (restricted to owner and admins).",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "uid", "email", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator UID registry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "AdminEmailRecord": {
+      "title": "AdminEmailRecord",
+      "description": "Pre-authorized coordinator/admin email registry.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "email", "displayName", "grantedBy", "createdAt"]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Pre-assigned role and rank invitation keyed by lowercase email.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "roleId": { "type": "string", "maxLength": 128 },
+        "roleName": { "type": "string", "maxLength": 60 },
+        "rank": { "type": "string", "maxLength": 60 },
+        "isAdmin": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "email", "displayName", "roleId", "roleName", "rank", "isAdmin", "createdBy", "createdAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Kanban coordination card with progress, assignees, milestones, and optional image.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64 },
+        "column": { "type": "string", "enum": ["pendientes", "gestion", "validar", "resuelto"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "subtitle": { "type": "string", "maxLength": 160 },
+        "department": { "type": "string", "maxLength": 120 },
+        "icon": { "type": "string", "maxLength": 40 },
+        "progress": { "type": "number" },
+        "assignees": { "type": "array" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "milestones": { "type": "array" },
+        "attachments": { "type": "array" },
+        "imageUrl": { "type": "string", "maxLength": 220000 },
+        "commentCount": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "column", "title", "subtitle", "department", "icon", "progress", "assignees", "description", "milestones", "attachments", "imageUrl", "commentCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "TaskMessage": {
+      "title": "TaskMessage",
+      "description": "Real-time contextual message inside a task thread, supporting inline images and attachments.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorRole": { "type": "string", "maxLength": 60 },
+        "authorPhoto": { "type": "string", "maxLength": 1000 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "imageUrl": { "type": "string", "maxLength": 220000 },
+        "imageAlt": { "type": "string", "maxLength": 160 },
+        "attachment": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "taskId", "authorId", "authorName", "authorRole", "authorPhoto", "text", "imageUrl", "imageAlt", "attachment", "createdAt"]
+    },
+    "GlobalMessage": {
+      "title": "GlobalMessage",
+      "description": "Real-time message in the global Canal de Coordinación chat.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorRole": { "type": "string", "maxLength": 60 },
+        "authorPhoto": { "type": "string", "maxLength": 1000 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "imageUrl": { "type": "string", "maxLength": 220000 },
+        "imageAlt": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["sage", "lilac"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "authorId", "authorName", "authorRole", "authorPhoto", "text", "imageUrl", "imageAlt", "type", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/BoardConfig" },
+      "description": "Global board settings and pinned announcement."
+    },
+    "/roles/{roleId}": {
+      "schema": { "$ref": "#/entities/Role" },
+      "description": "Custom roles and ranks managed by Coordinadora General and Admins."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Public team profiles for active and pending members."
+    },
+    "/memberPrivate/{uid}": {
+      "schema": { "$ref": "#/entities/MemberPrivate" },
+      "description": "Private PII (email) isolated to owner and admins."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin UIDs registry."
+    },
+    "/adminEmails/{email}": {
+      "schema": { "$ref": "#/entities/AdminEmailRecord" },
+      "description": "Pre-authorized admin emails (e.g., Lic. Dhylana Céspedes)."
+    },
+    "/invitations/{email}": {
+      "schema": { "$ref": "#/entities/Invitation" },
+      "description": "Pre-assigned roles and ranks for team members before first sign-in."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Kanban coordination tasks."
+    },
+    "/tasks/{taskId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/TaskMessage" },
+      "description": "Real-time per-task conversation thread."
+    },
+    "/globalMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/GlobalMessage" },
+      "description": "Real-time global coordination chat messages."
+    }
+  }
+}

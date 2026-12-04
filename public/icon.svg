@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#3E3A50" />
+      <stop offset="100%" stop-color="#2C2C35" />
+    </radialGradient>
+    <linearGradient id="petalGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E6D5F7" />
+      <stop offset="55%" stop-color="#BA9FE0" />
+      <stop offset="100%" stop-color="#8A6BB8" />
+    </linearGradient>
+    <linearGradient id="stemGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#B9D7B2" />
+      <stop offset="100%" stop-color="#769A72" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGlow)" />
+  <circle cx="256" cy="256" r="184" fill="none" stroke="#BA9FE0" stroke-opacity="0.22" stroke-width="6" />
+  <g transform="translate(256 266)">
+    <!-- Curved organic stem -->
+    <path d="M 0 120 C -6 55 -2 -18 0 -116" fill="none" stroke="url(#stemGrad)" stroke-width="11" stroke-linecap="round" />
+    <!-- Sage leaves -->
+    <path d="M -2 62 C -48 44 -68 18 -64 -2 C -38 4 -12 24 -2 62 Z" fill="#9BBF96" opacity="0.92" />
+    <path d="M 2 48 C 48 30 68 4 64 -16 C 38 -10 12 10 2 48 Z" fill="#89AF84" opacity="0.92" />
+    <!-- Lavender florets along spike -->
+    <ellipse cx="0" cy="-124" rx="16" ry="24" fill="url(#petalGrad)" />
+    <ellipse cx="-24" cy="-94" rx="17" ry="22" transform="rotate(-28 -24 -94)" fill="url(#petalGrad)" />
+    <ellipse cx="24" cy="-94" rx="17" ry="22" transform="rotate(28 24 -94)" fill="url(#petalGrad)" />
+    <ellipse cx="-29" cy="-58" rx="18" ry="23" transform="rotate(-32 -29 -58)" fill="url(#petalGrad)" />
+    <ellipse cx="29" cy="-58" rx="18" ry="23" transform="rotate(32 29 -58)" fill="url(#petalGrad)" />
+    <ellipse cx="0" cy="-74" rx="15" ry="21" fill="#E9DCFA" />
+    <ellipse cx="-30" cy="-20" rx="18" ry="23" transform="rotate(-34 -30 -20)" fill="url(#petalGrad)" />
+    <ellipse cx="30" cy="-20" rx="18" ry="23" transform="rotate(34 30 -20)" fill="url(#petalGrad)" />
+    <ellipse cx="0" cy="-34" rx="16" ry="21" fill="#DCC7F6" />
+    <ellipse cx="-24" cy="14" rx="15" ry="20" transform="rotate(-30 -24 14)" fill="#A98CD4" />
+    <ellipse cx="24" cy="14" rx="15" ry="20" transform="rotate(30 24 14)" fill="#A98CD4" />
+  </g>
+</svg>

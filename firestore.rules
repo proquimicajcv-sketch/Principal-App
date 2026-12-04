@@ -1,0 +1,464 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ====================
+    // Primitive Helpers
+    // ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 200 && id.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function userEmailLower() {
+      return request.auth.token.email is string ? request.auth.token.email.lower() : '';
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && userEmailLower() == 'proquimicajcv@icloud.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrapAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (userEmailLower() != '' &&
+          exists(/databases/$(database)/documents/adminEmails/$(userEmailLower())))
+      );
+    }
+
+    function isActiveMember() {
+      return isVerifiedUser() && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/members/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/members/$(request.auth.uid)).data.status == 'active')
+      );
+    }
+
+    function isWorkspaceDoc(data) {
+      return data.workspaceId is string && data.workspaceId == 'direccion-secundaria';
+    }
+
+    // ====================
+    // Entity Validation Blueprints
+    // ====================
+    function isValidBoardConfig(data) {
+      return data.keys().hasAll(['workspaceId', 'pinnedAnnouncement', 'coordinatorName', 'coordinatorTitle', 'seeded', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'pinnedAnnouncement', 'coordinatorName', 'coordinatorTitle', 'seeded', 'updatedBy', 'updatedAt']) &&
+        isWorkspaceDoc(data) &&
+        data.pinnedAnnouncement is string && data.pinnedAnnouncement.size() <= 500 &&
+        data.coordinatorName is string && data.coordinatorName.size() >= 1 && data.coordinatorName.size() <= 120 &&
+        data.coordinatorTitle is string && data.coordinatorTitle.size() >= 1 && data.coordinatorTitle.size() <= 120 &&
+        data.seeded is bool &&
+        data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidRole(data) {
+      return data.keys().hasAll(['workspaceId', 'name', 'rank', 'level', 'color', 'icon', 'description', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'name', 'rank', 'level', 'color', 'icon', 'description', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isWorkspaceDoc(data) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.rank is string && data.rank.size() >= 2 && data.rank.size() <= 60 &&
+        data.level is number && data.level >= 1 && data.level <= 10 &&
+        data.color in ['primary', 'secondary', 'lilac', 'deep'] &&
+        data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 40 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'uid', 'displayName', 'photoURL', 'roleId', 'roleName',
+          'rank', 'handle', 'isAdmin', 'status', 'themePreset', 'floralIntensity',
+          'bubbleColor', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'uid', 'displayName', 'photoURL', 'roleId', 'roleName',
+          'rank', 'handle', 'isAdmin', 'status', 'themePreset', 'floralIntensity',
+          'bubbleColor', 'createdAt', 'updatedAt'
+        ]) &&
+        isWorkspaceDoc(data) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.photoURL is string && data.photoURL.size() <= 220000 &&
+        data.roleId is string && data.roleId.size() >= 1 && data.roleId.size() <= 128 &&
+        data.roleName is string && data.roleName.size() >= 1 && data.roleName.size() <= 60 &&
+        data.rank is string && data.rank.size() >= 1 && data.rank.size() <= 60 &&
+        data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 40 &&
+        data.isAdmin is bool &&
+        data.status in ['active', 'pending'] &&
+        data.themePreset in ['lavanda', 'salvia', 'amatista', 'claro'] &&
+        data.floralIntensity in ['soft', 'medium', 'vivid'] &&
+        data.bubbleColor in ['sage', 'lilac', 'plum'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMemberPrivate(data) {
+      return data.keys().hasAll(['workspaceId', 'uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'uid', 'email', 'createdAt', 'updatedAt']) &&
+        isWorkspaceDoc(data) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'grantedBy', 'createdAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.grantedBy is string && data.grantedBy == request.auth.uid && data.grantedBy.size() <= 128 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidAdminEmailRecord(data) {
+      return data.keys().hasAll(['workspaceId', 'email', 'displayName', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['workspaceId', 'email', 'displayName', 'grantedBy', 'createdAt']) &&
+        isWorkspaceDoc(data) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.grantedBy is string && data.grantedBy == request.auth.uid && data.grantedBy.size() <= 128 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidInvitation(data) {
+      return data.keys().hasAll(['workspaceId', 'email', 'displayName', 'roleId', 'roleName', 'rank', 'isAdmin', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['workspaceId', 'email', 'displayName', 'roleId', 'roleName', 'rank', 'isAdmin', 'createdBy', 'createdAt']) &&
+        isWorkspaceDoc(data) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.roleId is string && data.roleId.size() >= 1 && data.roleId.size() <= 128 &&
+        data.roleName is string && data.roleName.size() >= 1 && data.roleName.size() <= 60 &&
+        data.rank is string && data.rank.size() >= 1 && data.rank.size() <= 60 &&
+        data.isAdmin is bool &&
+        data.createdBy is string && data.createdBy == request.auth.uid && data.createdBy.size() <= 128 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'column', 'title', 'subtitle', 'department', 'icon',
+          'progress', 'assignees', 'description', 'milestones', 'attachments',
+          'imageUrl', 'commentCount', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'column', 'title', 'subtitle', 'department', 'icon',
+          'progress', 'assignees', 'description', 'milestones', 'attachments',
+          'imageUrl', 'commentCount', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isWorkspaceDoc(data) &&
+        data.column in ['pendientes', 'gestion', 'validar', 'resuelto'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.subtitle is string && data.subtitle.size() <= 160 &&
+        data.department is string && data.department.size() <= 120 &&
+        data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 40 &&
+        data.progress is number && data.progress >= 0 && data.progress <= 100 &&
+        data.assignees is list && data.assignees.size() <= 10 &&
+        (data.assignees.size() == 0 || data.assignees[0] is string) &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.milestones is list && data.milestones.size() <= 20 &&
+        (data.milestones.size() == 0 || data.milestones[0] is map) &&
+        data.attachments is list && data.attachments.size() <= 10 &&
+        (data.attachments.size() == 0 || data.attachments[0] is map) &&
+        data.imageUrl is string && data.imageUrl.size() <= 220000 &&
+        data.commentCount is number && data.commentCount >= 0 && data.commentCount <= 10000 &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTaskMessage(data, taskId) {
+      return data.keys().hasAll([
+          'workspaceId', 'taskId', 'authorId', 'authorName', 'authorRole',
+          'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'attachment', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'taskId', 'authorId', 'authorName', 'authorRole',
+          'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'attachment', 'createdAt'
+        ]) &&
+        isWorkspaceDoc(data) &&
+        data.taskId is string && data.taskId == taskId &&
+        data.authorId is string && data.authorId == request.auth.uid && data.authorId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        data.authorRole is string && data.authorRole.size() >= 1 && data.authorRole.size() <= 60 &&
+        data.authorPhoto is string && data.authorPhoto.size() <= 1000 &&
+        data.text is string && data.text.size() <= 2000 &&
+        data.imageUrl is string && data.imageUrl.size() <= 220000 &&
+        data.imageAlt is string && data.imageAlt.size() <= 160 &&
+        data.attachment is string && data.attachment.size() <= 160 &&
+        (data.text.size() > 0 || data.imageUrl.size() > 0 || data.attachment.size() > 0) &&
+        data.createdAt == request.time;
+    }
+
+    function isValidGlobalMessage(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'authorId', 'authorName', 'authorRole',
+          'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'type', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'authorId', 'authorName', 'authorRole',
+          'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'type', 'createdAt'
+        ]) &&
+        isWorkspaceDoc(data) &&
+        data.authorId is string && data.authorId == request.auth.uid && data.authorId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        data.authorRole is string && data.authorRole.size() >= 1 && data.authorRole.size() <= 60 &&
+        data.authorPhoto is string && data.authorPhoto.size() <= 1000 &&
+        data.text is string && data.text.size() <= 2000 &&
+        data.imageUrl is string && data.imageUrl.size() <= 220000 &&
+        data.imageAlt is string && data.imageAlt.size() <= 160 &&
+        data.type in ['sage', 'lilac'] &&
+        (data.text.size() > 0 || data.imageUrl.size() > 0) &&
+        data.createdAt == request.time;
+    }
+
+    // ====================
+    // Collection Rules
+    // ====================
+
+    // Connectivity check (no PII)
+    match /test/connection {
+      allow get: if isVerifiedUser();
+    }
+
+    // 1. Board Config
+    match /config/{configId} {
+      allow get: if isVerifiedUser() && isValidId(configId) && isActiveMember();
+      allow create: if isVerifiedUser() && isValidId(configId) && isValidBoardConfig(incoming()) && isAdmin();
+      allow update: if isVerifiedUser() && isValidId(configId) && isValidBoardConfig(incoming()) && isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['pinnedAnnouncement', 'coordinatorName', 'coordinatorTitle', 'seeded', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 2. Custom Roles (Coordinadora General & Admins manage roles)
+    match /roles/{roleId} {
+      allow get: if isVerifiedUser() && isValidId(roleId) && isActiveMember();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(resource.data) && isActiveMember();
+      allow create: if isVerifiedUser() && isValidId(roleId) && isValidRole(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() && isValidId(roleId) && isValidRole(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'rank', 'level', 'color', 'icon', 'description', 'updatedAt']) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(roleId) && isAdmin();
+    }
+
+    // 3. Public Team Members (No PII)
+    match /members/{memberId} {
+      allow get: if isVerifiedUser() && isValidId(memberId) && (isOwner(memberId) || isActiveMember());
+      allow list: if isVerifiedUser() && isWorkspaceDoc(resource.data) && isActiveMember();
+
+      // Create: Admin creates roster/member OR user registers own profile safely
+      allow create: if isVerifiedUser() && isValidId(memberId) && isValidMember(incoming()) &&
+        incoming().uid == memberId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(memberId) &&
+            incoming().isAdmin == false &&
+            (
+              (
+                incoming().status == 'pending' &&
+                incoming().roleId == 'pendiente' &&
+                incoming().roleName == 'Cuenta Nueva' &&
+                incoming().rank == 'Pendiente de asignación'
+              ) ||
+              (
+                userEmailLower() != '' &&
+                exists(/databases/$(database)/documents/invitations/$(userEmailLower())) &&
+                incoming().status == 'active' &&
+                incoming().roleId == get(/databases/$(database)/documents/invitations/$(userEmailLower())).data.roleId &&
+                incoming().roleName == get(/databases/$(database)/documents/invitations/$(userEmailLower())).data.roleName &&
+                incoming().rank == get(/databases/$(database)/documents/invitations/$(userEmailLower())).data.rank
+              )
+            )
+          )
+        );
+
+      // Update: Tiered Identity Logic
+      allow update: if isVerifiedUser() && isValidId(memberId) && isValidMember(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Admin assigns roles, ranks, status, admin privileges, and provisional avatar
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'roleId', 'roleName', 'rank', 'handle',
+              'isAdmin', 'status', 'themePreset', 'floralIntensity', 'bubbleColor', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2: Owner can update their own Mi Perfil preferences & photo (no RBAC changes)
+          (
+            isOwner(memberId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'handle', 'themePreset', 'floralIntensity', 'bubbleColor', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(memberId) && isAdmin();
+    }
+
+    // 4. Member Private PII (Email) — Strictly Owner or Admin
+    match /memberPrivate/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isVerifiedUser() && isWorkspaceDoc(resource.data) && isAdmin();
+      allow create: if isVerifiedUser() && isValidId(uid) && isValidMemberPrivate(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        ((isOwner(uid) && incoming().email.lower() == userEmailLower()) || isAdmin());
+      allow update: if isVerifiedUser() && isValidId(uid) && isValidMemberPrivate(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']) &&
+        ((isOwner(uid) && incoming().email.lower() == userEmailLower()) || isAdmin());
+      allow delete: if isVerifiedUser() && isValidId(uid) && isAdmin();
+    }
+
+    // 5. Trusted Admin UID Registry
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(uid) && isValidAdminRecord(incoming()) &&
+        incoming().uid == uid && isAdmin();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(uid) && isAdmin();
+    }
+
+    // 6. Trusted Admin Emails Registry (e.g., Lic. Dhylana Céspedes)
+    match /adminEmails/{email} {
+      allow get: if isVerifiedUser() && isValidEmailDocId(email) && (isAdmin() || userEmailLower() == email);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(resource.data) && isAdmin();
+      allow create: if isVerifiedUser() && isValidEmailDocId(email) && isValidAdminEmailRecord(incoming()) &&
+        incoming().email == email && isAdmin();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidEmailDocId(email) && isAdmin();
+    }
+
+    // 7. Invitations (Pre-assigned role & rank before user logs in)
+    match /invitations/{email} {
+      allow get: if isVerifiedUser() && isValidEmailDocId(email) && (isAdmin() || userEmailLower() == email);
+      allow list: if isVerifiedUser() && isWorkspaceDoc(resource.data) && isAdmin();
+      allow create: if isVerifiedUser() && isValidEmailDocId(email) && isValidInvitation(incoming()) &&
+        incoming().email == email && isAdmin();
+      allow update: if isVerifiedUser() && isValidEmailDocId(email) && isValidInvitation(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'roleId', 'roleName', 'rank', 'isAdmin', 'createdBy', 'createdAt']) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidEmailDocId(email) && isAdmin();
+    }
+
+    // 8. Kanban Tasks
+    match /tasks/{taskId} {
+      allow get: if isVerifiedUser() && isValidId(taskId) && isActiveMember();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(resource.data) && isActiveMember();
+
+      // Admins (Lic. Dhylana Céspedes & Co-Coordinadores) create & assign tasks
+      allow create: if isVerifiedUser() && isValidId(taskId) && isValidTask(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      // Update: Tiered Identity + Terminal State Lock
+      allow update: if isVerifiedUser() && isValidId(taskId) && isValidTask(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Admin can edit/reassign/reopen any task
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'column', 'title', 'subtitle', 'department', 'icon', 'progress',
+              'assignees', 'description', 'milestones', 'attachments', 'imageUrl',
+              'commentCount', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2a: Active members can update progress, stage, milestones, attachments, or image on active tasks
+          (
+            isActiveMember() &&
+            existing().column != 'resuelto' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'column', 'progress', 'milestones', 'attachments', 'imageUrl', 'commentCount', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2b: Active members can increment commentCount when replying to resolved task threads
+          (
+            isActiveMember() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(taskId) && isAdmin();
+
+      // 9. Per-Task Real-Time Chat Messages (Master Gate: Parent Task must exist)
+      match /messages/{messageId} {
+        allow get: if isVerifiedUser() && isValidId(taskId) && isValidId(messageId) &&
+          isActiveMember() &&
+          exists(/databases/$(database)/documents/tasks/$(taskId));
+        allow list: if isVerifiedUser() && isValidId(taskId) &&
+          isWorkspaceDoc(resource.data) &&
+          isActiveMember() &&
+          exists(/databases/$(database)/documents/tasks/$(taskId));
+        allow create: if isVerifiedUser() && isValidId(taskId) && isValidId(messageId) &&
+          isValidTaskMessage(incoming(), taskId) &&
+          isActiveMember() &&
+          exists(/databases/$(database)/documents/tasks/$(taskId));
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(taskId) && isValidId(messageId) && isAdmin();
+      }
+    }
+
+    // 10. Global Coordination Chat Messages (Real-time)
+    match /globalMessages/{messageId} {
+      allow get: if isVerifiedUser() && isValidId(messageId) && isActiveMember();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(resource.data) && isActiveMember();
+      allow create: if isVerifiedUser() && isValidId(messageId) &&
+        isValidGlobalMessage(incoming()) &&
+        isActiveMember();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(messageId) && isAdmin();
+    }
+  }
+}

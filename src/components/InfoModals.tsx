@@ -1,15 +1,13 @@
 import { useEffect } from 'react';
-import { TEAM } from '../data/initialData';
-import type { TeamMemberId } from '../types/board';
-import { Avatar } from './Avatar';
+import { GENERAL_COORDINATOR_NAME, GENERAL_COORDINATOR_TITLE } from '../data/initialData';
 
 interface HelpModalProps {
   open: boolean;
+  isAdmin: boolean;
   onClose: () => void;
-  onResetDemo: () => void;
 }
 
-export function HelpModal({ open, onClose, onResetDemo }: HelpModalProps) {
+export function HelpModal({ open, isAdmin, onClose }: HelpModalProps) {
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -38,9 +36,14 @@ export function HelpModal({ open, onClose, onResetDemo }: HelpModalProps) {
             <span className="material-symbols-outlined text-sage-green text-[22px]" aria-hidden="true">
               local_florist
             </span>
-            <h2 id="help-modal-title" className="font-headline text-[18px] font-medium">
-              Guía del Tablero Orgánico
-            </h2>
+            <div>
+              <h2 id="help-modal-title" className="font-headline text-[18px] font-medium">
+                Guía del Tablero Orgánico
+              </h2>
+              <p className="text-[11px] text-soft-lilac">
+                {GENERAL_COORDINATOR_NAME} · {GENERAL_COORDINATOR_TITLE}
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -57,41 +60,41 @@ export function HelpModal({ open, onClose, onResetDemo }: HelpModalProps) {
         <ul className="flex flex-col gap-3 text-[13px] leading-[20px] text-on-surface">
           <li className="flex items-start gap-2.5">
             <span className="material-symbols-outlined text-sage-green text-[18px] mt-0.5" aria-hidden="true">
-              touch_app
+              sync
             </span>
             <span>
-              Haz clic en cualquier tarjeta pebble para abrir su detalle, marcar hitos de coordinación y conversar en su hilo dedicado.
+              <strong>Tiempo real y sin conexión:</strong> Mensajes, tarjetas e imágenes se sincronizan al instante y siguen disponibles sin internet.
             </span>
           </li>
           <li className="flex items-start gap-2.5">
             <span className="material-symbols-outlined text-soft-lilac text-[18px] mt-0.5" aria-hidden="true">
-              drag_indicator
+              add_photo_alternate
             </span>
             <span>
-              Arrastra una tarjeta entre columnas o usa el botón de avance dentro del detalle para moverla de etapa.
+              <strong>Imágenes en vivo:</strong> Pega cualquier URL de imagen o sube fotos en el chat global o en el hilo de cada tarea para verlas en tiempo real.
             </span>
           </li>
           <li className="flex items-start gap-2.5">
             <span className="material-symbols-outlined text-sage-green text-[18px] mt-0.5" aria-hidden="true">
-              forum
+              palette
             </span>
             <span>
-              Abre el <strong>Canal de Coordinación</strong> para enviar avisos rápidos o fijar anuncios generales al equipo directivo.
+              <strong>Mi Perfil:</strong> Toca tu foto en la esquina superior derecha para personalizar tu avatar, colores, intensidad de lavanda y burbujas de chat.
             </span>
           </li>
+          {isAdmin && (
+            <li className="flex items-start gap-2.5">
+              <span className="material-symbols-outlined text-soft-lilac text-[18px] mt-0.5" aria-hidden="true">
+                admin_panel_settings
+              </span>
+              <span>
+                <strong>Coordinación General:</strong> Desde el botón de equipo puedes crear nuevos roles, agregar correos y asignar rangos o tareas.
+              </span>
+            </li>
+          )}
         </ul>
 
-        <div className="flex items-center justify-between pt-3 border-t border-outline-variant">
-          <button
-            type="button"
-            onClick={() => {
-              onResetDemo();
-              onClose();
-            }}
-            className="px-4 py-2 rounded-full bg-surface-container text-soft-lilac text-[12px] font-label hover:text-on-surface transition-colors"
-          >
-            Restaurar datos iniciales
-          </button>
+        <div className="flex justify-end pt-3 border-t border-outline-variant">
           <button
             type="button"
             onClick={onClose}
@@ -99,111 +102,6 @@ export function HelpModal({ open, onClose, onResetDemo }: HelpModalProps) {
           >
             Entendido
           </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-interface TeamInfoModalProps {
-  open: boolean;
-  currentUserId: TeamMemberId;
-  onSelectUser: (id: TeamMemberId) => void;
-  onClose: () => void;
-}
-
-export function TeamInfoModal({
-  open,
-  currentUserId,
-  onSelectUser,
-  onClose,
-}: TeamInfoModalProps) {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
-  return (
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-mauve-slate/70 backdrop-blur-[2px]"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="team-modal-title"
-        onClick={(e) => e.stopPropagation()}
-        className="rounded-[28px] bg-surface-container-high text-on-surface-container-high border border-outline-variant p-6 max-w-md w-full shadow-2xl flex flex-col gap-4"
-      >
-        <header className="flex items-center justify-between pb-3 border-b border-outline-variant">
-          <div>
-            <h2 id="team-modal-title" className="font-headline text-[18px] font-medium">
-              Equipo Directivo
-            </h2>
-            <p className="text-[12px] text-soft-lilac">
-              Selecciona con qué perfil participar en los hilos
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar directorio"
-            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-soft-lilac hover:text-on-surface"
-          >
-            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-              close
-            </span>
-          </button>
-        </header>
-
-        <div className="flex flex-col gap-2">
-          {Object.values(TEAM).map((member) => {
-            const active = member.id === currentUserId;
-            return (
-              <button
-                key={member.id}
-                type="button"
-                onClick={() => {
-                  onSelectUser(member.id);
-                  onClose();
-                }}
-                className={`flex items-center justify-between gap-3 p-3 rounded-[18px] border text-left transition-colors ${
-                  active
-                    ? 'bg-secondary text-on-secondary border-secondary'
-                    : 'bg-surface-container text-on-surface border-outline-variant hover:bg-surface'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Avatar
-                    member={member}
-                    sizeClass="w-10 h-10"
-                    borderClass={active ? 'border-2 border-pebble-card' : 'border border-soft-lilac'}
-                  />
-                  <div>
-                    <p className="font-title text-[14px] font-medium">{member.name}</p>
-                    <p
-                      className={`text-[12px] ${
-                        active ? 'text-on-secondary/80' : 'text-soft-lilac'
-                      }`}
-                    >
-                      {member.role} · {member.handle}
-                    </p>
-                  </div>
-                </div>
-                {active && (
-                  <span className="material-symbols-outlined material-symbols-filled text-[20px]" aria-hidden="true">
-                    check_circle
-                  </span>
-                )}
-              </button>
-            );
-          })}
         </div>
       </div>
     </div>

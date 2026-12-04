@@ -1,16 +1,18 @@
-import type { DragEvent, KeyboardEvent } from 'react';
-import type { TaskItem } from '../types/board';
-import { TEAM } from '../data/initialData';
+import { useState, type DragEvent, type KeyboardEvent } from 'react';
+import type { MemberProfile, TaskItem } from '../types/board';
 import { Avatar } from './Avatar';
 import { OrganicTwig } from './OrganicTwig';
 
 interface PebbleCardProps {
   task: TaskItem;
+  membersById: Record<string, MemberProfile>;
   onOpen: (taskId: string) => void;
   onDragStart?: (e: DragEvent<HTMLDivElement>, taskId: string) => void;
 }
 
-export function PebbleCard({ task, onOpen, onDragStart }: PebbleCardProps) {
+export function PebbleCard({ task, membersById, onOpen, onDragStart }: PebbleCardProps) {
+  const [imgFailed, setImgFailed] = useState(false);
+
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -28,6 +30,18 @@ export function PebbleCard({ task, onOpen, onDragStart }: PebbleCardProps) {
       onKeyDown={handleKeyDown}
       className="group rounded-[24px] bg-pebble-card text-on-pebble-card border border-sage-green p-4 shadow-sm flex flex-col gap-2 cursor-pointer transition-transform duration-150 ease-out hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-soft active:scale-[0.99]"
     >
+      {task.imageUrl && !imgFailed && (
+        <div className="rounded-[16px] overflow-hidden border border-sage-green/40 -mt-1 mb-0.5 bg-surface/10">
+          <img
+            src={task.imageUrl}
+            alt={task.title}
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            className="w-full h-24 object-cover"
+          />
+        </div>
+      )}
+
       <header className="flex flex-col gap-1">
         <h3 className="font-title text-[15px] leading-[22px] font-medium text-on-pebble-card text-balance">
           {task.title}
@@ -44,19 +58,23 @@ export function PebbleCard({ task, onOpen, onDragStart }: PebbleCardProps) {
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
               chat_bubble_outline
             </span>
-            {task.thread.length}
+            {task.commentCount}
           </span>
 
           <div className="flex items-center justify-center">
-            {task.assignees.map((memberId, index) => {
-              const member = TEAM[memberId];
+            {task.assignees.slice(0, 4).map((memberId, index) => {
+              const member = membersById[memberId];
               return (
                 <Avatar
                   key={memberId}
-                  member={member}
+                  name={member?.displayName || 'Miembro'}
+                  photoURL={member?.photoURL}
                   sizeClass="w-7 h-7"
                   borderClass="border border-pebble-card"
                   extraClass={index > 0 ? '-ml-1.5' : ''}
+                  title={
+                    member ? `${member.displayName} · ${member.roleName}` : 'Responsable asignado'
+                  }
                 />
               );
             })}

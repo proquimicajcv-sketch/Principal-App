@@ -1,74 +1,175 @@
+import {
+  collection,
+  limit,
+  onSnapshot,
+  query,
+  where,
+  type Timestamp,
+} from 'firebase/firestore';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { COLUMNS, TEAM } from '../data/initialData';
-import type { ColumnId, TaskItem, TeamMemberId } from '../types/board';
+import { COLUMNS } from '../data/initialData';
+import { db, WORKSPACE_ID } from '../lib/firebase';
+import { handleFirestoreError, OperationType } from '../lib/firestoreError';
+import {
+  compressImageFileToDataUrl,
+  extractImageUrlFromText,
+  isLikelyImageUrl,
+} from '../lib/imageUtils';
+import { getSelfBubbleClasses } from '../lib/themes';
+import type {
+  ColumnId,
+  MemberProfile,
+  TaskItem,
+  TaskMessageItem,
+} from '../types/board';
 import { Avatar } from './Avatar';
 import { MentionText } from './MentionText';
 import { OrganicTwig } from './OrganicTwig';
 
 interface TaskDetailModalProps {
   task: TaskItem | null;
-  currentUserId: TeamMemberId;
+  currentMember: MemberProfile;
+  isAdmin: boolean;
+  members: MemberProfile[];
+  membersById: Record<string, MemberProfile>;
   onClose: () => void;
-  onAdvanceStage: (taskId: string, nextColumn: ColumnId) => void;
-  onToggleMilestone: (taskId: string, milestoneId: string) => void;
-  onAddMilestone: (taskId: string, label: string) => void;
-  onSendMessage: (
-    taskId: string,
-    payload: { text: string; image?: string; imageAlt?: string; attachment?: string }
-  ) => void;
+  onAdvanceStage: (task: TaskItem, nextColumn: ColumnId) => Promise<void>;
+  onToggleMilestone: (task: TaskItem, milestoneId: string) => Promise<void>;
+  onAddMilestone: (task: TaskItem, label: string) => Promise<void>;
+  onUpdateAssignees: (taskId: string, assignees: string[]) => Promise<void>;
+  onUpdateCoverImage: (taskId: string, imageUrl: string) => Promise<void>;
+  onDeleteTask: (taskId: string) => Promise<void>;
+  onSendMessage: (payload: {
+    taskId: string;
+    text: string;
+    imageUrl?: string;
+    imageAlt?: string;
+    attachment?: string;
+  }) => Promise<void>;
+  onOpenLightbox: (src: string, alt?: string) => void;
+}
+
+function formatMsgTime(ms: number): string {
+  if (!ms) return 'Ahora';
+  const d = new Date(ms);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
 }
 
 export function TaskDetailModal({
   task,
-  currentUserId,
+  currentMember,
+  isAdmin,
+  members,
+  membersById,
   onClose,
   onAdvanceStage,
   onToggleMilestone,
   onAddMilestone,
+  onUpdateAssignees,
+  onUpdateCoverImage,
+  onDeleteTask,
   onSendMessage,
+  onOpenLightbox,
 }: TaskDetailModalProps) {
+  const [messages, setMessages] = useState<TaskMessageItem[]>([]);
   const [commentText, setCommentText] = useState('');
   const [showImageBar, setShowImageBar] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
   const [showMentionPicker, setShowMentionPicker] = useState(false);
+  const [showAssigneeEditor, setShowAssigneeEditor] = useState(false);
   const [newMilestone, setNewMilestone] = useState('');
   const [showMilestoneInput, setShowMilestoneInput] = useState(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [uploading, setUploading] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const coverFileRef = useRef<HTMLInputElement>(null);
   const docFileInputRef = useRef<HTMLInputElement>(null);
 
+  const taskId = task?.id ?? null;
+
+  // Real-time Firestore listener on tasks/{taskId}/messages
   useEffect(() => {
-    if (!task) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
+    if (!taskId) {
+      setMessages([]);
+      return;
+    }
+
+    const path = `tasks/${taskId}/messages`;
+    const q = query(
+      collection(db, 'tasks', taskId, 'messages'),
+      where('workspaceId', '==', WORKSPACE_ID),
+      limit(100)
+    );
+
+    const unsubscribe = onSnapshot(
+      q,
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        const list: TaskMessageItem[] = snapshot.docs
+          .map((docSnap) => {
+            const data = docSnap.data();
+            const ts = data.createdAt as Timestamp | null | undefined;
+            return {
+              id: docSnap.id,
+              workspaceId: String(data.workspaceId || WORKSPACE_ID),
+              taskId: String(data.taskId || taskId),
+              authorId: String(data.authorId || ''),
+              authorName: String(data.authorName || 'Equipo'),
+              authorRole: String(data.authorRole || ''),
+              authorPhoto: String(data.authorPhoto || ''),
+              text: String(data.text || ''),
+              imageUrl: String(data.imageUrl || ''),
+              imageAlt: String(data.imageAlt || ''),
+              attachment: String(data.attachment || ''),
+              createdAtMs: ts?.toMillis ? ts.toMillis() : Date.now(),
+              pending: docSnap.metadata.hasPendingWrites,
+            };
+          })
+          .sort((a, b) => a.createdAtMs - b.createdAtMs);
+        setMessages(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, path);
       }
+    );
+
+    return unsubscribe;
+  }, [taskId]);
+
+  useEffect(() => {
+    if (!taskId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [task, onClose]);
+  }, [taskId, onClose]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [task?.id, task?.thread.length]);
+  }, [taskId, messages.length]);
 
   useEffect(() => {
     setCommentText('');
     setShowImageBar(false);
     setImageUrl('');
     setShowMentionPicker(false);
+    setShowAssigneeEditor(false);
     setNewMilestone('');
     setShowMilestoneInput(false);
-  }, [task?.id]);
+  }, [taskId]);
 
   if (!task) return null;
 
   const colIndex = COLUMNS.findIndex((c) => c.id === task.column);
   const currentCol = COLUMNS[colIndex] ?? COLUMNS[0];
   const nextCol = colIndex < COLUMNS.length - 1 ? COLUMNS[colIndex + 1] : COLUMNS[1];
+  const isLockedForNonAdmin = task.column === 'resuelto' && !isAdmin;
 
   const getAdvanceLabel = () => {
     if (task.column === 'pendientes') return 'Pasar a En Gestión';
@@ -78,58 +179,90 @@ export function TaskDetailModal({
   };
 
   const uniqueParticipants = Array.from(
-    new Set([...task.assignees, ...task.thread.map((m) => m.author)])
+    new Set([...task.assignees, ...messages.map((m) => m.authorId)])
   ).length;
 
-  const handleSubmitMessage = (e: FormEvent) => {
+  const detectedInlineUrl = extractImageUrlFromText(commentText);
+
+  const handleSubmitMessage = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = commentText.trim();
-    if (!trimmed) return;
-    onSendMessage(task.id, { text: trimmed });
+    const explicitUrl = imageUrl.trim();
+    if (!trimmed && !explicitUrl) return;
+
+    const resolvedImg = explicitUrl || detectedInlineUrl || '';
     setCommentText('');
+    setImageUrl('');
+    setShowImageBar(false);
     setShowMentionPicker(false);
+
+    await onSendMessage({
+      taskId: task.id,
+      text: trimmed,
+      imageUrl: resolvedImg,
+      imageAlt: resolvedImg ? 'Imagen compartida en el hilo' : '',
+    });
   };
 
-  const handleAttachUrl = () => {
+  const handleAttachUrl = async () => {
     const url = imageUrl.trim();
     if (!url) return;
-    onSendMessage(task.id, {
-      text: commentText.trim() || 'Imagen compartida por URL:',
-      image: url,
-      imageAlt: 'Imagen adjunta en el hilo',
-    });
+    const text = commentText.trim() || 'Imagen compartida por URL:';
     setImageUrl('');
     setCommentText('');
     setShowImageBar(false);
+    await onSendMessage({
+      taskId: task.id,
+      text,
+      imageUrl: url,
+      imageAlt: 'Imagen compartida por URL',
+    });
   };
 
-  const handleUploadImage = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleUploadImage = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const result = typeof ev.target?.result === 'string' ? ev.target.result : '';
-      if (!result) return;
-      onSendMessage(task.id, {
-        text: commentText.trim() || file.name,
-        image: result,
-        imageAlt: file.name,
-      });
+    setUploading(true);
+    try {
+      const compressed = await compressImageFileToDataUrl(file);
+      const caption = commentText.trim() || file.name;
       setCommentText('');
       setShowImageBar(false);
+      await onSendMessage({
+        taskId: task.id,
+        text: caption,
+        imageUrl: compressed,
+        imageAlt: file.name,
+      });
+    } finally {
+      setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
-    };
-    reader.readAsDataURL(file);
+    }
   };
 
-  const handleAttachDocument = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleCoverUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    onSendMessage(task.id, {
-      text: commentText.trim() || `Documento compartido para revisión.`,
+    setUploading(true);
+    try {
+      const compressed = await compressImageFileToDataUrl(file, 900, 0.76);
+      await onUpdateCoverImage(task.id, compressed);
+    } finally {
+      setUploading(false);
+      if (coverFileRef.current) coverFileRef.current.value = '';
+    }
+  };
+
+  const handleAttachDocument = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = commentText.trim() || 'Documento compartido para revisión.';
+    setCommentText('');
+    await onSendMessage({
+      taskId: task.id,
+      text,
       attachment: file.name,
     });
-    setCommentText('');
     if (docFileInputRef.current) docFileInputRef.current.value = '';
   };
 
@@ -139,14 +272,24 @@ export function TaskDetailModal({
     inputRef.current?.focus();
   };
 
-  const handleMilestoneSubmit = (e: FormEvent) => {
+  const handleMilestoneSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const label = newMilestone.trim();
     if (!label) return;
-    onAddMilestone(task.id, label);
     setNewMilestone('');
     setShowMilestoneInput(false);
+    await onAddMilestone(task, label);
   };
+
+  const toggleAssignee = async (memberId: string) => {
+    const exists = task.assignees.includes(memberId);
+    const updated = exists
+      ? task.assignees.filter((id) => id !== memberId)
+      : [...task.assignees, memberId].slice(0, 10);
+    await onUpdateAssignees(task.id, updated);
+  };
+
+  const selfBubbleClasses = getSelfBubbleClasses(currentMember.bubbleColor);
 
   return (
     <div
@@ -175,6 +318,39 @@ export function TaskDetailModal({
               </div>
 
               <div className="flex items-center gap-2">
+                {!isLockedForNonAdmin && (
+                  <label
+                    title="Agregar o cambiar imagen de portada"
+                    className="cursor-pointer inline-flex items-center justify-center w-9 h-9 rounded-full bg-primary-soft/25 text-deep-purple hover:bg-primary-soft/45 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                      add_photo_alternate
+                    </span>
+                    <input
+                      ref={coverFileRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleCoverUpload}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    title="Eliminar tarjeta"
+                    aria-label="Eliminar tarjeta"
+                    onClick={async () => {
+                      await onDeleteTask(task.id);
+                      onClose();
+                    }}
+                    className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-error/10 text-error hover:bg-error hover:text-white transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      delete
+                    </span>
+                  </button>
+                )}
                 <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-soft/30 text-deep-purple">
                   <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
                     {task.icon}
@@ -192,6 +368,26 @@ export function TaskDetailModal({
                 </button>
               </div>
             </div>
+
+            {/* Cover Image (clickable for real-time lightbox) */}
+            {task.imageUrl && (
+              <button
+                type="button"
+                onClick={() => onOpenLightbox(task.imageUrl, task.title)}
+                className="w-full rounded-[18px] overflow-hidden border border-sage-green/60 text-left group relative"
+              >
+                <img
+                  src={task.imageUrl}
+                  alt={task.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-36 object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                />
+                <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/60 text-white text-[10px] font-label">
+                  <span className="material-symbols-outlined text-[13px]">zoom_in</span>
+                  Ampliar
+                </span>
+              </button>
+            )}
 
             {/* Title & Subtitle */}
             <div className="flex flex-col gap-1">
@@ -230,16 +426,18 @@ export function TaskDetailModal({
                 <span className="font-label text-[11px] leading-[16px] tracking-[0.3px] font-medium text-pebble-muted">
                   Hitos de coordinación
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setShowMilestoneInput((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[11px] font-label text-deep-purple hover:text-primary transition-colors"
-                >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                    add
-                  </span>
-                  Agregar hito
-                </button>
+                {!isLockedForNonAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setShowMilestoneInput((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-label text-deep-purple hover:text-primary transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      add
+                    </span>
+                    Agregar hito
+                  </button>
+                )}
               </div>
 
               <ul className="flex flex-col gap-1.5">
@@ -247,8 +445,9 @@ export function TaskDetailModal({
                   <li key={milestone.id}>
                     <button
                       type="button"
-                      onClick={() => onToggleMilestone(task.id, milestone.id)}
-                      className={`w-full flex items-center gap-2 text-left text-[12px] leading-[18px] rounded-[10px] px-2 py-1 transition-colors hover:bg-surface/5 ${
+                      disabled={isLockedForNonAdmin}
+                      onClick={() => onToggleMilestone(task, milestone.id)}
+                      className={`w-full flex items-center gap-2 text-left text-[12px] leading-[18px] rounded-[10px] px-2 py-1 transition-colors hover:bg-surface/5 disabled:cursor-default ${
                         milestone.done ? 'text-on-pebble-card' : 'text-pebble-muted'
                       }`}
                     >
@@ -262,13 +461,13 @@ export function TaskDetailModal({
                       >
                         {milestone.done ? 'check_circle' : 'radio_button_unchecked'}
                       </span>
-                      <span className={milestone.done ? '' : ''}>{milestone.label}</span>
+                      <span>{milestone.label}</span>
                     </button>
                   </li>
                 ))}
               </ul>
 
-              {showMilestoneInput && (
+              {showMilestoneInput && !isLockedForNonAdmin && (
                 <form onSubmit={handleMilestoneSubmit} className="flex items-center gap-2 pt-1">
                   <input
                     type="text"
@@ -287,7 +486,7 @@ export function TaskDetailModal({
               )}
             </div>
 
-            {/* Attachment Chips */}
+            {/* Attachments */}
             {task.attachments.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 {task.attachments.map((file) => (
@@ -311,38 +510,85 @@ export function TaskDetailModal({
                 ))}
               </div>
             )}
+
+            {/* Admin Assignee Selector */}
+            {isAdmin && showAssigneeEditor && (
+              <div className="rounded-[16px] bg-white/80 border border-sage-green p-3 flex flex-col gap-2">
+                <span className="text-[11px] font-label font-medium text-pebble-muted">
+                  Asignar responsables de esta tarea:
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {members.map((m) => {
+                    const selected = task.assignees.includes(m.uid);
+                    return (
+                      <button
+                        key={m.uid}
+                        type="button"
+                        onClick={() => toggleAssignee(m.uid)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-label border transition-colors ${
+                          selected
+                            ? 'bg-column-header text-on-column-header border-column-header'
+                            : 'bg-pebble-card text-on-pebble-card border-sage-green'
+                        }`}
+                      >
+                        <Avatar name={m.displayName} photoURL={m.photoURL} sizeClass="w-4 h-4" borderClass="border-0" />
+                        <span>{m.displayName.split(' ')[0]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Footer: Assignees + Primary Action */}
           <footer className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-sage-green/50">
             <div className="flex items-center gap-2">
               <div className="flex items-center">
-                {task.assignees.map((id, idx) => (
-                  <Avatar
-                    key={id}
-                    member={TEAM[id]}
-                    sizeClass="w-8 h-8"
-                    borderClass="border-2 border-pebble-card"
-                    extraClass={idx > 0 ? '-ml-2' : ''}
-                  />
-                ))}
+                {task.assignees.map((id, idx) => {
+                  const m = membersById[id];
+                  return (
+                    <Avatar
+                      key={id}
+                      name={m?.displayName || 'Miembro'}
+                      photoURL={m?.photoURL}
+                      sizeClass="w-8 h-8"
+                      borderClass="border-2 border-pebble-card"
+                      extraClass={idx > 0 ? '-ml-2' : ''}
+                    />
+                  );
+                })}
               </div>
               <span className="font-body text-[12px] leading-[18px] text-pebble-muted">
-                {task.assignees.map((id) => TEAM[id].shortName).join(', ')}
+                {task.assignees
+                  .map((id) => membersById[id]?.displayName.split(' ')[0] || 'Equipo')
+                  .join(', ') || 'Sin asignar'}
               </span>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowAssigneeEditor((v) => !v)}
+                  title="Editar responsables"
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-surface/10 text-deep-purple hover:bg-primary hover:text-white transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]">person_add</span>
+                </button>
+              )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => onAdvanceStage(task.id, nextCol.id)}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-primary text-on-primary font-label text-[11px] leading-[16px] font-medium hover:bg-deep-purple transition-colors duration-150 whitespace-nowrap shrink-0"
-            >
-              <span>{getAdvanceLabel()}</span>
-            </button>
+            {!isLockedForNonAdmin && (
+              <button
+                type="button"
+                onClick={() => onAdvanceStage(task, nextCol.id)}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-primary text-on-primary font-label text-[11px] leading-[16px] font-medium hover:bg-deep-purple transition-colors duration-150 whitespace-nowrap shrink-0"
+              >
+                <span>{getAdvanceLabel()}</span>
+              </button>
+            )}
           </footer>
         </section>
 
-        {/* RIGHT PANE: Dedicated Task Chat Thread */}
+        {/* RIGHT PANE: Real-Time Dedicated Task Chat Thread */}
         <section className="lg:col-span-6 p-6 md:p-8 bg-surface-container text-on-surface-container flex flex-col justify-between gap-4 min-h-[380px] max-h-[44vh] lg:max-h-[92vh]">
           <header className="flex items-center justify-between gap-4 pb-4 border-b border-outline-variant shrink-0">
             <div className="flex items-center gap-2.5">
@@ -351,10 +597,10 @@ export function TaskDetailModal({
               </span>
               <div>
                 <h3 className="font-title text-[18px] leading-[24px] font-medium text-on-surface-container">
-                  Hilo de Conversación
+                  Hilo en Tiempo Real
                 </h3>
                 <p className="font-body text-[12px] leading-[18px] text-soft-lilac">
-                  {uniqueParticipants} participantes · Contexto de la tarea
+                  {uniqueParticipants} participantes · Sincronizado en vivo
                 </p>
               </div>
             </div>
@@ -371,38 +617,51 @@ export function TaskDetailModal({
             </button>
           </header>
 
-          {/* Chat History */}
+          {/* Real-Time Chat History */}
           <div className="flex-1 overflow-y-auto organic-scroll flex flex-col gap-4 py-1 pr-1">
-            {task.thread.map((msg) => {
-              const author = TEAM[msg.author];
-              const isSelf = msg.author === currentUserId;
+            {messages.length === 0 && (
+              <div className="my-auto text-center py-6 text-[12px] text-soft-lilac/80">
+                Inicia la conversación en tiempo real de esta tarea. Puedes pegar URLs de imágenes o subir fotos directamente.
+              </div>
+            )}
+
+            {messages.map((msg) => {
+              const liveMember = membersById[msg.authorId];
+              const authorName = liveMember?.displayName || msg.authorName;
+              const authorPhoto = liveMember?.photoURL || msg.authorPhoto;
+              const authorRole = liveMember?.roleName || msg.authorRole;
+              const isSelf = msg.authorId === currentMember.uid;
               const imgBroken = brokenImages[msg.id];
+              const inlineImg = !msg.imageUrl ? extractImageUrlFromText(msg.text) : null;
+              const displayImage = msg.imageUrl || inlineImg || '';
 
               return (
                 <div key={msg.id} className="flex items-start gap-2.5">
                   <Avatar
-                    member={author}
+                    name={authorName}
+                    photoURL={authorPhoto}
                     sizeClass="w-8 h-8"
                     borderClass={isSelf ? 'border border-sage-green' : 'border border-soft-lilac'}
                   />
                   <div className="flex-1 flex flex-col gap-1 min-w-0">
                     <div className="flex items-baseline justify-between gap-2">
                       <span
-                        className={`font-label text-[11px] leading-[16px] font-medium ${
+                        className={`font-label text-[11px] leading-[16px] font-medium truncate ${
                           isSelf ? 'text-sage-green' : 'text-soft-lilac'
                         }`}
                       >
-                        {author.name}
+                        {authorName}
+                        {authorRole ? ` · ${authorRole}` : ''}
                       </span>
-                      <span className="font-mono text-[11px] leading-[16px] text-soft-lilac tabular-nums">
-                        {msg.time}
+                      <span className="font-mono text-[11px] leading-[16px] text-soft-lilac tabular-nums shrink-0">
+                        {msg.pending ? 'Enviando...' : formatMsgTime(msg.createdAtMs)}
                       </span>
                     </div>
 
                     <div
                       className={`rounded-[18px] px-4 py-2.5 flex flex-col gap-2 ${
                         isSelf
-                          ? 'bg-secondary text-on-secondary'
+                          ? selfBubbleClasses
                           : 'bg-surface-container-high border border-outline-variant text-on-surface'
                       }`}
                     >
@@ -412,33 +671,37 @@ export function TaskDetailModal({
                         </p>
                       )}
 
-                      {msg.image && !imgBroken && (
-                        <div className="rounded-[14px] overflow-hidden border border-sage-green/40 bg-surface/20">
+                      {displayImage && !imgBroken && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenLightbox(displayImage, msg.imageAlt || authorName)}
+                          className="rounded-[14px] overflow-hidden border border-sage-green/40 bg-surface/20 text-left group relative"
+                        >
                           <img
-                            src={msg.image}
+                            src={displayImage}
                             alt={msg.imageAlt || 'Imagen adjunta en el hilo'}
                             referrerPolicy="no-referrer"
                             onError={() =>
                               setBrokenImages((prev) => ({ ...prev, [msg.id]: true }))
                             }
-                            className="w-full h-28 object-cover"
+                            className="w-full max-h-48 object-cover transition-transform duration-150 group-hover:scale-[1.02]"
                           />
-                        </div>
+                        </button>
                       )}
 
-                      {msg.image && imgBroken && (
+                      {displayImage && imgBroken && (
                         <div className="rounded-[14px] border border-sage-green/40 bg-surface-container px-3 py-2 flex items-center gap-2 text-[12px] text-soft-lilac">
                           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                             image
                           </span>
-                          <span className="truncate">{msg.imageAlt || 'Imagen adjunta'}</span>
+                          <span className="truncate">{msg.imageAlt || 'Imagen no disponible'}</span>
                         </div>
                       )}
 
                       {msg.attachment && (
                         <div
                           className={`inline-flex items-center gap-1.5 font-mono text-[11px] leading-[16px] ${
-                            isSelf ? 'text-secondary-container' : 'text-sage-green'
+                            isSelf ? 'opacity-90' : 'text-sage-green'
                           }`}
                         >
                           <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
@@ -454,6 +717,26 @@ export function TaskDetailModal({
             })}
             <div ref={messagesEndRef} />
           </div>
+
+          {/* Live Image URL Preview while composing */}
+          {(isLikelyImageUrl(imageUrl) || detectedInlineUrl) && (
+            <div className="flex items-center gap-3 p-2 rounded-[16px] bg-surface-container-high border border-sage-green/60 shrink-0">
+              <img
+                src={imageUrl.trim() || detectedInlineUrl || ''}
+                alt="Vista previa en vivo"
+                referrerPolicy="no-referrer"
+                className="w-12 h-12 rounded-[10px] object-cover border border-outline-variant shrink-0 bg-surface"
+              />
+              <div className="flex-1 min-w-0">
+                <p className="text-[11px] font-label text-sage-green">
+                  Vista previa de imagen en tiempo real
+                </p>
+                <p className="text-[11px] text-soft-lilac truncate">
+                  {imageUrl.trim() || detectedInlineUrl}
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Image / URL Attachment Popover Bar */}
           {showImageBar && (
@@ -471,13 +754,13 @@ export function TaskDetailModal({
                 onClick={handleAttachUrl}
                 className="px-3.5 py-1.5 rounded-full bg-secondary text-on-secondary font-label text-[11px] font-medium whitespace-nowrap hover:opacity-90"
               >
-                Adjuntar URL
+                Enviar URL
               </button>
               <label className="cursor-pointer inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-primary-soft text-on-primary-soft font-label text-[11px] font-medium whitespace-nowrap hover:bg-sage-green transition-colors">
                 <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                   upload
                 </span>
-                <span>Subir</span>
+                <span>{uploading ? 'Subiendo...' : 'Subir'}</span>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -493,14 +776,14 @@ export function TaskDetailModal({
           {showMentionPicker && (
             <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-[16px] bg-surface-container-high border border-outline-variant shrink-0">
               <span className="text-[11px] text-soft-lilac px-1.5">Etiquetar:</span>
-              {Object.values(TEAM).map((member) => (
+              {members.slice(0, 8).map((member) => (
                 <button
-                  key={member.id}
+                  key={member.uid}
                   type="button"
                   onClick={() => handleInsertMention(member.handle)}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-on-surface text-[11px] font-label hover:bg-primary-soft hover:text-on-primary-soft transition-colors"
                 >
-                  <Avatar member={member} sizeClass="w-4 h-4" borderClass="border-0" />
+                  <Avatar name={member.displayName} photoURL={member.photoURL} sizeClass="w-4 h-4" borderClass="border-0" />
                   <span>{member.handle}</span>
                 </button>
               ))}
@@ -563,7 +846,7 @@ export function TaskDetailModal({
               type="text"
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
-              placeholder="Escribe un comentario o usa @..."
+              placeholder="Escribe o pega URL de imagen..."
               aria-label="Escribir comentario en el hilo"
               className="flex-1 min-w-0 rounded-full bg-surface-container-high border border-outline-variant px-4 py-2 text-[12px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none"
             />

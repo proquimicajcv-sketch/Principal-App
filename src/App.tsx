@@ -1,79 +1,90 @@
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  limit,
+  onSnapshot,
+  query,
+  where,
+  type Timestamp,
+} from 'firebase/firestore';
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { AdminTeamRolesModal } from './components/AdminTeamRolesModal';
+import { AuthGateScreen } from './components/AuthGateScreen';
 import { Avatar } from './components/Avatar';
 import { GlobalChatDrawer } from './components/GlobalChatDrawer';
-import { HelpModal, TeamInfoModal } from './components/InfoModals';
+import { ImageLightbox } from './components/ImageLightbox';
+import { HelpModal } from './components/InfoModals';
+import { LavenderBackdrop } from './components/LavenderBackdrop';
 import { NewTaskModal } from './components/NewTaskModal';
 import { PebbleCard } from './components/PebbleCard';
+import { ProfileModal } from './components/ProfileModal';
+import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
 import { TaskDetailModal } from './components/TaskDetailModal';
 import {
-  BACKGROUND_IMAGE_URL,
   COLUMNS,
-  INITIAL_GLOBAL_MESSAGES,
+  GENERAL_COORDINATOR_NAME,
   INITIAL_PINNED_ANNOUNCEMENT,
-  INITIAL_TASKS,
-  TEAM,
 } from './data/initialData';
-import type { ColumnId, GlobalMessage, TaskItem, TeamMemberId } from './types/board';
+import {
+  assignMemberRoleAndRank,
+  createCustomRole,
+  createTaskInFirestore,
+  deleteCustomRole,
+  deleteInvitation,
+  deleteTaskInFirestore,
+  ensureUserRegistered,
+  inviteOrPreassignMember,
+  sendGlobalChatMessage,
+  sendTaskThreadMessage,
+  updateMemberPhotoAsAdmin,
+  updateOwnProfilePreferences,
+  updatePinnedAnnouncement,
+  updateTaskAssignees,
+  updateTaskCoverImage,
+  updateTaskMilestones,
+  updateTaskStage,
+} from './lib/boardService';
+import { auth, db, googleProvider, testFirestoreConnection, WORKSPACE_ID } from './lib/firebase';
+import { handleFirestoreError, OperationType } from './lib/firestoreError';
+import { applyThemePreset } from './lib/themes';
+import type {
+  BubbleColor,
+  ColumnId,
+  FloralIntensity,
+  GlobalMessageItem,
+  InvitationItem,
+  MemberProfile,
+  RoleColor,
+  RoleItem,
+  TaskItem,
+  ThemePresetId,
+} from './types/board';
 
-const STORAGE_KEY = 'direccion_secundaria_board_v1';
-
-interface PersistedState {
-  tasks: TaskItem[];
-  globalMessages: GlobalMessage[];
-  pinnedAnnouncement: string;
-  currentUserId: TeamMemberId;
-}
-
-function loadInitialState(): PersistedState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<PersistedState>;
-      if (Array.isArray(parsed.tasks) && Array.isArray(parsed.globalMessages)) {
-        return {
-          tasks: parsed.tasks,
-          globalMessages: parsed.globalMessages,
-          pinnedAnnouncement:
-            typeof parsed.pinnedAnnouncement === 'string'
-              ? parsed.pinnedAnnouncement
-              : INITIAL_PINNED_ANNOUNCEMENT,
-          currentUserId:
-            parsed.currentUserId && TEAM[parsed.currentUserId]
-              ? parsed.currentUserId
-              : 'directora',
-        };
-      }
-    }
-  } catch {
-    // Fallback to initial data
-  }
-
-  return {
-    tasks: INITIAL_TASKS,
-    globalMessages: INITIAL_GLOBAL_MESSAGES,
-    pinnedAnnouncement: INITIAL_PINNED_ANNOUNCEMENT,
-    currentUserId: 'directora',
-  };
-}
-
-function formatCurrentTime(): string {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, '0');
-  const mm = String(now.getMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
-}
+const LOCAL_PREF_KEY = 'ds_user_theme_v1';
 
 export default function App() {
-  const [initial] = useState<PersistedState>(() => loadInitialState());
-  const [tasks, setTasks] = useState<TaskItem[]>(initial.tasks);
-  const [globalMessages, setGlobalMessages] = useState<GlobalMessage[]>(initial.globalMessages);
-  const [pinnedAnnouncement, setPinnedAnnouncement] = useState<string>(initial.pinnedAnnouncement);
-  const [currentUserId, setCurrentUserId] = useState<TeamMemberId>(initial.currentUserId);
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [bootstrapping, setBootstrapping] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
 
+  // Real-time Firestore collections
+  const [myProfile, setMyProfile] = useState<MemberProfile | null>(null);
+  const [pinnedAnnouncement, setPinnedAnnouncement] = useState(INITIAL_PINNED_ANNOUNCEMENT);
+  const [roles, setRoles] = useState<RoleItem[]>([]);
+  const [members, setMembers] = useState<MemberProfile[]>([]);
+  const [memberEmails, setMemberEmails] = useState<Record<string, string>>({});
+  const [invitations, setInvitations] = useState<InvitationItem[]>([]);
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [globalMessages, setGlobalMessages] = useState<GlobalMessageItem[]>([]);
+
+  // UI state
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileActiveCol, setMobileActiveCol] = useState<ColumnId>('pendientes');
-
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [globalChatOpen, setGlobalChatOpen] = useState(false);
   const [newTaskModalState, setNewTaskModalState] = useState<{
@@ -81,24 +92,372 @@ export default function App() {
     defaultColumn: ColumnId;
   }>({ open: false, defaultColumn: 'pendientes' });
   const [helpOpen, setHelpOpen] = useState(false);
-  const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [teamRolesOpen, setTeamRolesOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [lightbox, setLightbox] = useState<{ src: string | null; alt?: string }>({ src: null });
 
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<ColumnId | null>(null);
 
+  // Apply cached theme on initial load
   useEffect(() => {
     try {
-      const state: PersistedState = {
-        tasks,
-        globalMessages,
-        pinnedAnnouncement,
-        currentUserId,
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const saved = localStorage.getItem(LOCAL_PREF_KEY) as ThemePresetId | null;
+      if (saved) applyThemePreset(saved);
     } catch {
-      // Ignore storage quota issues
+      // Ignore storage access errors
     }
-  }, [tasks, globalMessages, pinnedAnnouncement, currentUserId]);
+  }, []);
+
+  // Apply user's synced personal theme preset from Mi Perfil
+  useEffect(() => {
+    if (!myProfile?.themePreset) return;
+    applyThemePreset(myProfile.themePreset);
+    try {
+      localStorage.setItem(LOCAL_PREF_KEY, myProfile.themePreset);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [myProfile?.themePreset]);
+
+  // Auth listener & startup connection test
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      setUser(firebaseUser);
+      setAuthReady(true);
+
+      if (!firebaseUser) {
+        setIsAdmin(false);
+        setMyProfile(null);
+        setTasks([]);
+        setMembers([]);
+        setRoles([]);
+        setGlobalMessages([]);
+        setMemberEmails({});
+        setInvitations([]);
+        return;
+      }
+
+      setBootstrapping(true);
+      try {
+        await testFirestoreConnection();
+        const { isAdmin: adminFlag } = await ensureUserRegistered(firebaseUser);
+        setIsAdmin(adminFlag);
+      } catch (err) {
+        console.error('Auth registration sync error:', err);
+      } finally {
+        setBootstrapping(false);
+      }
+    });
+
+    return unsubscribe;
+  }, []);
+
+  const uid = user?.uid ?? null;
+
+  // Listener 1: Own Member Profile (runs even for pending users so approval unlocks board in real time!)
+  useEffect(() => {
+    if (!authReady || !uid) return;
+    const path = `members/${uid}`;
+    const unsubscribe = onSnapshot(
+      doc(db, 'members', uid),
+      (snap) => {
+        if (!snap.exists()) {
+          setMyProfile(null);
+          return;
+        }
+        const d = snap.data();
+        const profile: MemberProfile = {
+          id: snap.id,
+          workspaceId: String(d.workspaceId || WORKSPACE_ID),
+          uid: String(d.uid || uid),
+          displayName: String(d.displayName || user?.displayName || 'Usuario'),
+          photoURL: String(d.photoURL || ''),
+          roleId: String(d.roleId || 'pendiente'),
+          roleName: String(d.roleName || 'Cuenta Nueva'),
+          rank: String(d.rank || 'Pendiente de asignación'),
+          handle: String(d.handle || '@Usuario'),
+          isAdmin: Boolean(d.isAdmin),
+          status: d.status === 'active' ? 'active' : 'pending',
+          themePreset: (d.themePreset as ThemePresetId) || 'lavanda',
+          floralIntensity: (d.floralIntensity as FloralIntensity) || 'medium',
+          bubbleColor: (d.bubbleColor as BubbleColor) || 'sage',
+        };
+        setMyProfile(profile);
+        if (profile.isAdmin) setIsAdmin(true);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, path);
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, uid, user?.displayName]);
+
+  const canAccessWorkspace = Boolean(
+    authReady && uid && !bootstrapping && (isAdmin || myProfile?.status === 'active')
+  );
+
+  // Listener 2: Board Config (pinned announcement)
+  useEffect(() => {
+    if (!canAccessWorkspace) return;
+    const unsubscribe = onSnapshot(
+      doc(db, 'config', 'board'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          if (typeof d.pinnedAnnouncement === 'string') {
+            setPinnedAnnouncement(d.pinnedAnnouncement);
+          }
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, 'config/board');
+      }
+    );
+    return unsubscribe;
+  }, [canAccessWorkspace]);
+
+  // Listener 3: Custom Roles
+  useEffect(() => {
+    if (!canAccessWorkspace) return;
+    const q = query(
+      collection(db, 'roles'),
+      where('workspaceId', '==', WORKSPACE_ID),
+      limit(50)
+    );
+    const unsubscribe = onSnapshot(
+      q,
+      (snap) => {
+        const list: RoleItem[] = snap.docs
+          .map((docSnap) => {
+            const d = docSnap.data();
+            return {
+              id: docSnap.id,
+              workspaceId: String(d.workspaceId || WORKSPACE_ID),
+              name: String(d.name || 'Rol'),
+              rank: String(d.rank || 'Equipo'),
+              level: typeof d.level === 'number' ? d.level : 5,
+              color: (d.color as RoleColor) || 'lilac',
+              icon: String(d.icon || 'spa'),
+              description: String(d.description || ''),
+              createdBy: String(d.createdBy || ''),
+            };
+          })
+          .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+        setRoles(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'roles');
+      }
+    );
+    return unsubscribe;
+  }, [canAccessWorkspace]);
+
+  // Listener 4: Team Members Directory
+  useEffect(() => {
+    if (!canAccessWorkspace) return;
+    const q = query(
+      collection(db, 'members'),
+      where('workspaceId', '==', WORKSPACE_ID),
+      limit(100)
+    );
+    const unsubscribe = onSnapshot(
+      q,
+      (snap) => {
+        const list: MemberProfile[] = snap.docs
+          .map((docSnap) => {
+            const d = docSnap.data();
+            return {
+              id: docSnap.id,
+              workspaceId: String(d.workspaceId || WORKSPACE_ID),
+              uid: String(d.uid || docSnap.id),
+              displayName: String(d.displayName || 'Integrante'),
+              photoURL: String(d.photoURL || ''),
+              roleId: String(d.roleId || 'pendiente'),
+              roleName: String(d.roleName || 'Cuenta Nueva'),
+              rank: String(d.rank || 'Pendiente'),
+              handle: String(d.handle || '@Equipo'),
+              isAdmin: Boolean(d.isAdmin),
+              status: (d.status === 'active' ? 'active' : 'pending') as MemberProfile['status'],
+              themePreset: (d.themePreset as ThemePresetId) || 'lavanda',
+              floralIntensity: (d.floralIntensity as FloralIntensity) || 'medium',
+              bubbleColor: (d.bubbleColor as BubbleColor) || 'sage',
+            };
+          })
+          .sort((a, b) => {
+            if (a.id === 'lic_dhylana_cespedes') return -1;
+            if (b.id === 'lic_dhylana_cespedes') return 1;
+            if (a.status !== b.status) return a.status === 'pending' ? -1 : 1;
+            if (a.isAdmin !== b.isAdmin) return a.isAdmin ? -1 : 1;
+            return a.displayName.localeCompare(b.displayName);
+          });
+        setMembers(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'members');
+      }
+    );
+    return unsubscribe;
+  }, [canAccessWorkspace]);
+
+  // Listener 5: Admin-only Member Private Emails & Invitations
+  useEffect(() => {
+    if (!canAccessWorkspace || !isAdmin) {
+      setMemberEmails({});
+      setInvitations([]);
+      return;
+    }
+
+    const qPrivate = query(
+      collection(db, 'memberPrivate'),
+      where('workspaceId', '==', WORKSPACE_ID),
+      limit(100)
+    );
+    const unsubPrivate = onSnapshot(
+      qPrivate,
+      (snap) => {
+        const map: Record<string, string> = {};
+        snap.docs.forEach((docSnap) => {
+          const d = docSnap.data();
+          if (typeof d.email === 'string') {
+            map[docSnap.id] = d.email;
+          }
+        });
+        setMemberEmails(map);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'memberPrivate');
+      }
+    );
+
+    const qInvites = query(
+      collection(db, 'invitations'),
+      where('workspaceId', '==', WORKSPACE_ID),
+      limit(100)
+    );
+    const unsubInvites = onSnapshot(
+      qInvites,
+      (snap) => {
+        const list: InvitationItem[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            workspaceId: String(d.workspaceId || WORKSPACE_ID),
+            email: String(d.email || docSnap.id),
+            displayName: String(d.displayName || ''),
+            roleId: String(d.roleId || ''),
+            roleName: String(d.roleName || ''),
+            rank: String(d.rank || ''),
+            isAdmin: Boolean(d.isAdmin),
+            createdBy: String(d.createdBy || ''),
+          };
+        });
+        setInvitations(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'invitations');
+      }
+    );
+
+    return () => {
+      unsubPrivate();
+      unsubInvites();
+    };
+  }, [canAccessWorkspace, isAdmin]);
+
+  // Listener 6: Live Kanban Tasks
+  useEffect(() => {
+    if (!canAccessWorkspace) return;
+    const q = query(
+      collection(db, 'tasks'),
+      where('workspaceId', '==', WORKSPACE_ID),
+      limit(120)
+    );
+    const unsubscribe = onSnapshot(
+      q,
+      (snap) => {
+        const list: TaskItem[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            workspaceId: String(d.workspaceId || WORKSPACE_ID),
+            column: (d.column as ColumnId) || 'pendientes',
+            title: String(d.title || 'Sin título'),
+            subtitle: String(d.subtitle || ''),
+            department: String(d.department || ''),
+            icon: String(d.icon || 'spa'),
+            progress: typeof d.progress === 'number' ? d.progress : 20,
+            assignees: Array.isArray(d.assignees) ? d.assignees.map(String) : [],
+            description: String(d.description || ''),
+            milestones: Array.isArray(d.milestones) ? d.milestones : [],
+            attachments: Array.isArray(d.attachments) ? d.attachments : [],
+            imageUrl: String(d.imageUrl || ''),
+            commentCount: typeof d.commentCount === 'number' ? d.commentCount : 0,
+            createdBy: String(d.createdBy || ''),
+          };
+        });
+        setTasks(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'tasks');
+      }
+    );
+    return unsubscribe;
+  }, [canAccessWorkspace]);
+
+  // Listener 7: Live Global Coordination Chat
+  useEffect(() => {
+    if (!canAccessWorkspace) return;
+    const q = query(
+      collection(db, 'globalMessages'),
+      where('workspaceId', '==', WORKSPACE_ID),
+      limit(120)
+    );
+    const unsubscribe = onSnapshot(
+      q,
+      { includeMetadataChanges: true },
+      (snap) => {
+        const list: GlobalMessageItem[] = snap.docs
+          .map((docSnap) => {
+            const d = docSnap.data();
+            const ts = d.createdAt as Timestamp | null | undefined;
+            return {
+              id: docSnap.id,
+              workspaceId: String(d.workspaceId || WORKSPACE_ID),
+              authorId: String(d.authorId || ''),
+              authorName: String(d.authorName || 'Equipo'),
+              authorRole: String(d.authorRole || ''),
+              authorPhoto: String(d.authorPhoto || ''),
+              text: String(d.text || ''),
+              imageUrl: String(d.imageUrl || ''),
+              imageAlt: String(d.imageAlt || ''),
+              type: (d.type === 'sage' ? 'sage' : 'lilac') as 'sage' | 'lilac',
+              createdAtMs: ts?.toMillis ? ts.toMillis() : Date.now(),
+              pending: docSnap.metadata.hasPendingWrites,
+            };
+          })
+          .sort((a, b) => a.createdAtMs - b.createdAtMs);
+        setGlobalMessages(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'globalMessages');
+      }
+    );
+    return unsubscribe;
+  }, [canAccessWorkspace]);
+
+  const membersById = useMemo(() => {
+    const map: Record<string, MemberProfile> = {};
+    members.forEach((m) => {
+      map[m.uid] = m;
+      map[m.id] = m;
+    });
+    if (myProfile) {
+      map[myProfile.uid] = myProfile;
+    }
+    return map;
+  }, [members, myProfile]);
 
   const activeTask = useMemo(
     () => tasks.find((t) => t.id === activeTaskId) ?? null,
@@ -106,173 +465,77 @@ export default function App() {
   );
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-
   const filterTask = (task: TaskItem) => {
     if (!normalizedQuery) return true;
     return (
       task.title.toLowerCase().includes(normalizedQuery) ||
       task.subtitle.toLowerCase().includes(normalizedQuery) ||
-      task.description.toLowerCase().includes(normalizedQuery)
+      task.description.toLowerCase().includes(normalizedQuery) ||
+      task.department.toLowerCase().includes(normalizedQuery)
     );
   };
 
-  const handleAdvanceStage = (taskId: string, nextColumn: ColumnId) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== taskId) return task;
-        const nextProgress =
-          nextColumn === 'resuelto'
-            ? 100
-            : nextColumn === 'validar'
-              ? Math.max(task.progress, 85)
-              : nextColumn === 'gestion'
-                ? Math.min(Math.max(task.progress, 50), 75)
-                : 25;
-        return {
-          ...task,
-          column: nextColumn,
-          progress: nextProgress,
-        };
-      })
-    );
-  };
-
-  const handleToggleMilestone = (taskId: string, milestoneId: string) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== taskId) return task;
-        const updatedMilestones = task.milestones.map((m) =>
-          m.id === milestoneId ? { ...m, done: !m.done } : m
-        );
-        const doneCount = updatedMilestones.filter((m) => m.done).length;
-        const computedProgress =
-          updatedMilestones.length > 0
-            ? Math.max(15, Math.round((doneCount / updatedMilestones.length) * 100))
-            : task.progress;
-        return {
-          ...task,
-          milestones: updatedMilestones,
-          progress: computedProgress,
-        };
-      })
-    );
-  };
-
-  const handleAddMilestone = (taskId: string, label: string) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== taskId) return task;
-        const updatedMilestones = [
-          ...task.milestones,
-          { id: `m-${Date.now()}`, label, done: false },
-        ];
-        const doneCount = updatedMilestones.filter((m) => m.done).length;
-        const computedProgress = Math.max(
-          15,
-          Math.round((doneCount / updatedMilestones.length) * 100)
-        );
-        return {
-          ...task,
-          milestones: updatedMilestones,
-          progress: computedProgress,
-        };
-      })
-    );
-  };
-
-  const handleSendTaskMessage = (
-    taskId: string,
-    payload: { text: string; image?: string; imageAlt?: string; attachment?: string }
-  ) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== taskId) return task;
-        return {
-          ...task,
-          thread: [
-            ...task.thread,
-            {
-              id: `tm-${Date.now()}`,
-              author: currentUserId,
-              time: formatCurrentTime(),
-              text: payload.text,
-              image: payload.image,
-              imageAlt: payload.imageAlt,
-              attachment: payload.attachment,
-            },
-          ],
-        };
-      })
-    );
-  };
-
-  const handleCreateTask = (payload: {
-    title: string;
-    subtitle: string;
-    description: string;
-    column: ColumnId;
-    icon: string;
-    assignees: TeamMemberId[];
-  }) => {
-    const defaultProgress =
-      payload.column === 'resuelto'
-        ? 100
-        : payload.column === 'validar'
-          ? 85
-          : payload.column === 'gestion'
-            ? 45
-            : 15;
-
-    const newTask: TaskItem = {
-      id: `t-${Date.now()}`,
-      column: payload.column,
-      title: payload.title,
-      subtitle: payload.subtitle,
-      department: `${TEAM[currentUserId].role} · Nueva gestión`,
-      icon: payload.icon,
-      progress: defaultProgress,
-      assignees: payload.assignees,
-      description: payload.description,
-      milestones: [
-        { id: `m-${Date.now()}-1`, label: 'Definir alcance y responsables', done: true },
-        { id: `m-${Date.now()}-2`, label: 'Revisar avances con el equipo', done: false },
-      ],
-      attachments: [],
-      thread: [
-        {
-          id: `tm-${Date.now()}`,
-          author: currentUserId,
-          time: formatCurrentTime(),
-          text: 'Tarjeta creada para seguimiento del equipo.',
-        },
-      ],
-    };
-
-    setTasks((prev) => [...prev, newTask]);
-    setMobileActiveCol(payload.column);
-  };
-
-  const handleSendGlobalMessage = (text: string, pinAsAnnouncement?: boolean) => {
-    const newMsg: GlobalMessage = {
-      id: `gm-${Date.now()}`,
-      author: currentUserId,
-      time: formatCurrentTime(),
-      text,
-      type: currentUserId === 'directora' ? 'sage' : 'lilac',
-    };
-    setGlobalMessages((prev) => [...prev, newMsg]);
-    if (pinAsAnnouncement) {
-      setPinnedAnnouncement(text);
+  const handleGoogleSignIn = async () => {
+    setSigningIn(true);
+    setAuthError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'No se pudo completar el inicio de sesión.';
+      setAuthError(msg);
+    } finally {
+      setSigningIn(false);
     }
   };
 
-  const handleResetDemo = () => {
-    setTasks(INITIAL_TASKS);
-    setGlobalMessages(INITIAL_GLOBAL_MESSAGES);
-    setPinnedAnnouncement(INITIAL_PINNED_ANNOUNCEMENT);
-    setCurrentUserId('directora');
-    localStorage.removeItem(STORAGE_KEY);
+  const handleSignOut = async () => {
+    setProfileOpen(false);
+    await signOut(auth);
   };
+
+  // Show Auth / Loading / Pending Approval screens when needed
+  if (!authReady || bootstrapping) {
+    return <AuthGateScreen mode="loading" />;
+  }
+
+  if (!user) {
+    return (
+      <AuthGateScreen
+        mode="signin"
+        authError={authError}
+        signingIn={signingIn}
+        onGoogleSignIn={handleGoogleSignIn}
+      />
+    );
+  }
+
+  if (!canAccessWorkspace || !myProfile) {
+    return (
+      <>
+        <AuthGateScreen
+          mode={myProfile ? 'pending' : 'loading'}
+          pendingProfile={myProfile}
+          pendingEmail={user.email ?? ''}
+          onSignOut={handleSignOut}
+          onOpenProfile={myProfile ? () => setProfileOpen(true) : undefined}
+        />
+        <ProfileModal
+          open={profileOpen}
+          profile={myProfile}
+          email={user.email ?? ''}
+          onClose={() => setProfileOpen(false)}
+          onSave={async (payload) => {
+            await updateOwnProfilePreferences(user.uid, payload);
+          }}
+          onSignOut={handleSignOut}
+        />
+      </>
+    );
+  }
+
+  const pendingAccountsCount = members.filter((m) => m.status === 'pending').length;
+  const activeMembersCount = members.filter((m) => m.status === 'active').length;
 
   const handleDragStart = (e: DragEvent<HTMLDivElement>, taskId: string) => {
     setDraggedTaskId(taskId);
@@ -280,38 +543,33 @@ export default function App() {
     e.dataTransfer.effectAllowed = 'move';
   };
 
-  const handleDropOnColumn = (e: DragEvent<HTMLElement>, targetCol: ColumnId) => {
+  const handleDropOnColumn = async (e: DragEvent<HTMLElement>, targetCol: ColumnId) => {
     e.preventDefault();
     const id = draggedTaskId || e.dataTransfer.getData('text/plain');
     setDraggedTaskId(null);
     setDragOverCol(null);
     if (!id) return;
-    handleAdvanceStage(id, targetCol);
+    const task = tasks.find((t) => t.id === id);
+    if (!task || task.column === targetCol) return;
+    if (task.column === 'resuelto' && !isAdmin) return;
+    await updateTaskStage(task, targetCol);
   };
 
-  const currentUser = TEAM[currentUserId];
-
   return (
-    <div className="relative min-h-screen w-full overflow-x-hidden bg-surface flex flex-col">
-      {/* Low-opacity blurred lavender field background */}
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
-        <img
-          src={BACKGROUND_IMAGE_URL}
-          alt=""
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-cover opacity-20 blur-sm scale-105"
-        />
-        <div className="absolute inset-0 bg-surface/70" />
-      </div>
+    <div className="relative min-h-screen w-full overflow-x-hidden bg-surface text-on-surface flex flex-col">
+      {/* Lush Lavender Flowers framing all main edges */}
+      <LavenderBackdrop
+        intensity={myProfile.floralIntensity}
+        themePreset={myProfile.themePreset}
+      />
 
       {/* Top Navigation & Header */}
       <header className="relative z-20 w-full px-4 md:px-7 pt-4 md:pt-6 pb-3 md:pb-4 flex flex-wrap items-center justify-between gap-3 md:gap-4 border-b border-outline-variant/60">
-        {/* Brand Title + Watercolor Brushstroke */}
-        <div className="flex flex-col gap-1">
-          <h1 className="font-headline text-[28px] leading-[34px] md:text-[36px] md:leading-[44px] font-semibold tracking-[-0.25px] md:tracking-[-0.5px] text-on-surface text-balance">
+        {/* Brand Title + Coordinator Subtitle + Watercolor Brushstroke */}
+        <div className="flex flex-col gap-0.5">
+          <h1 className="font-headline text-[26px] leading-[32px] md:text-[34px] md:leading-[40px] font-semibold tracking-[-0.25px] md:tracking-[-0.5px] text-on-surface text-balance">
             Dirección Secundaria
           </h1>
-          {/* Handcrafted mauve watercolor brushstroke underline */}
           <svg
             className="w-40 md:w-56 h-2.5 md:h-3 text-deep-purple opacity-90"
             viewBox="0 0 240 14"
@@ -334,6 +592,9 @@ export default function App() {
               opacity="0.55"
             />
           </svg>
+          <p className="font-body text-[11px] md:text-[12px] text-soft-lilac">
+            Coord. General: <span className="text-on-surface font-medium">{GENERAL_COORDINATOR_NAME}</span>
+          </p>
         </div>
 
         {/* Right Action Bar */}
@@ -352,6 +613,9 @@ export default function App() {
               />
             </div>
           )}
+
+          {/* PWA Install Button (hidden if already installed) */}
+          <PWAInstallButton />
 
           {/* Search Icon Button */}
           <button
@@ -380,19 +644,41 @@ export default function App() {
             <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
               forum
             </span>
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-sage-green" aria-hidden="true" />
           </button>
 
-          {/* Desktop Primary Action: Nueva Tarea */}
+          {/* Primary Action: Nueva Tarea (Admins / Coordinación General) */}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setNewTaskModalState({ open: true, defaultColumn: 'pendientes' })}
+              className="hidden md:inline-flex items-center justify-center gap-2 h-10 px-4 rounded-full bg-primary-soft text-on-primary-soft font-label text-[14px] leading-[20px] font-medium transition-colors duration-150 hover:bg-sage-green hover:text-on-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green whitespace-nowrap shrink-0"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                add
+              </span>
+              <span>Nueva Tarea</span>
+            </button>
+          )}
+
+          {/* Team & Custom Roles Management Button */}
           <button
             type="button"
-            onClick={() => setNewTaskModalState({ open: true, defaultColumn: 'pendientes' })}
-            className="hidden md:inline-flex items-center justify-center gap-2 h-10 px-4 rounded-full bg-primary-soft text-on-primary-soft font-label text-[14px] leading-[20px] font-medium transition-colors duration-150 hover:bg-sage-green hover:text-on-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green whitespace-nowrap shrink-0"
+            onClick={() => setTeamRolesOpen(true)}
+            aria-label={isAdmin ? 'Gestionar equipo, roles y rangos' : 'Ver equipo directivo'}
+            title={isAdmin ? 'Equipo, Roles y Rangos' : 'Equipo Directivo'}
+            className="relative inline-flex items-center justify-center gap-1.5 h-9 md:h-10 px-3 rounded-full bg-surface-container text-soft-lilac border border-outline-variant transition-colors duration-150 hover:bg-surface-container-high hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green whitespace-nowrap"
           >
-            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-              add
+            <span className="material-symbols-outlined text-[19px] md:text-[20px]" aria-hidden="true">
+              {isAdmin ? 'manage_accounts' : 'groups'}
             </span>
-            <span>Nueva Tarea</span>
+            <span className="hidden lg:inline font-label text-[12px] font-medium">
+              {isAdmin ? 'Equipo y Roles' : 'Equipo'}
+            </span>
+            {isAdmin && pendingAccountsCount > 0 && (
+              <span className="ml-0.5 font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-secondary text-on-secondary font-medium tabular-nums">
+                {pendingAccountsCount}
+              </span>
+            )}
           </button>
 
           {/* Desktop Help Icon Button */}
@@ -407,32 +693,23 @@ export default function App() {
             </span>
           </button>
 
-          {/* Desktop Info Icon Button */}
+          {/* Mi Perfil Trigger (Avatar + Label) */}
           <button
             type="button"
-            onClick={() => setTeamModalOpen(true)}
-            aria-label="Información del equipo directivo"
-            className="hidden md:inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container text-soft-lilac border border-outline-variant transition-colors duration-150 hover:bg-surface-container-high hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green"
-          >
-            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-              info
-            </span>
-          </button>
-
-          {/* Active User Avatar */}
-          <button
-            type="button"
-            onClick={() => setTeamModalOpen(true)}
-            title={`${currentUser.role} ${currentUser.name}`}
-            aria-label={`Perfil activo: ${currentUser.name}`}
-            className="pl-1 flex items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green"
+            onClick={() => setProfileOpen(true)}
+            title={`Mi Perfil · ${myProfile.displayName} (${myProfile.roleName})`}
+            aria-label="Abrir Mi Perfil"
+            className="inline-flex items-center gap-2 pl-1 pr-1 sm:pr-3 py-1 rounded-full bg-surface-container/80 border border-outline-variant hover:border-sage-green transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green"
           >
             <Avatar
-              member={currentUser}
-              sizeClass="w-9 h-9 md:w-10 md:h-10"
+              name={myProfile.displayName}
+              photoURL={myProfile.photoURL}
+              sizeClass="w-8 h-8 md:w-9 md:h-9"
               borderClass="border-2 border-soft-lilac"
-              title={`${currentUser.role} ${currentUser.name}`}
             />
+            <span className="hidden sm:inline font-label text-[12px] font-medium text-on-surface whitespace-nowrap">
+              Mi Perfil
+            </span>
           </button>
         </div>
       </header>
@@ -467,7 +744,7 @@ export default function App() {
                   className={`flex items-center justify-between gap-1.5 px-4 py-2 rounded-full border transition-colors ${
                     isActive
                       ? 'bg-column-header text-on-column-header border-soft-lilac/40'
-                      : 'bg-surface-container text-soft-lilac border-outline-variant'
+                      : 'bg-surface-container/90 text-soft-lilac border-outline-variant'
                   }`}
                 >
                   <span className="inline-flex items-center gap-1.5 min-w-0">
@@ -492,44 +769,55 @@ export default function App() {
             {tasks
               .filter((t) => t.column === mobileActiveCol && filterTask(t))
               .map((task) => (
-                <PebbleCard key={task.id} task={task} onOpen={setActiveTaskId} />
+                <PebbleCard
+                  key={task.id}
+                  task={task}
+                  membersById={membersById}
+                  onOpen={setActiveTaskId}
+                />
               ))}
           </div>
 
           {tasks.filter((t) => t.column === mobileActiveCol && filterTask(t)).length === 0 && (
-            <div className="rounded-[24px] bg-surface-container/70 border border-outline-variant p-6 text-center text-[13px] text-soft-lilac">
+            <div className="rounded-[24px] bg-surface-container/75 border border-outline-variant p-6 text-center text-[13px] text-soft-lilac">
               No hay tarjetas visibles en esta columna.
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() =>
-              setNewTaskModalState({ open: true, defaultColumn: mobileActiveCol })
-            }
-            className="inline-flex items-center gap-1.5 py-1 text-soft-lilac hover:text-sage-green font-body text-[12px] self-start transition-colors"
-          >
-            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-              local_florist
-            </span>
-            <span>+ Add another card</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() =>
+                setNewTaskModalState({ open: true, defaultColumn: mobileActiveCol })
+              }
+              className="inline-flex items-center gap-1.5 py-1 text-soft-lilac hover:text-sage-green font-body text-[12px] self-start transition-colors"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                local_florist
+              </span>
+              <span>+ Add another card</span>
+            </button>
+          )}
         </main>
 
         {/* Bottom Action Bar (Floating Pill Dock) */}
         <div className="fixed bottom-4 inset-x-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
-          <button
-            type="button"
-            onClick={() =>
-              setNewTaskModalState({ open: true, defaultColumn: mobileActiveCol })
-            }
-            className="pointer-events-auto inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-full bg-primary-soft text-on-primary-soft shadow-lg font-label text-[14px] font-medium whitespace-nowrap"
-          >
-            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-              add
-            </span>
-            <span>Nueva Tarea</span>
-          </button>
+          {isAdmin ? (
+            <button
+              type="button"
+              onClick={() =>
+                setNewTaskModalState({ open: true, defaultColumn: mobileActiveCol })
+              }
+              className="pointer-events-auto inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-full bg-primary-soft text-on-primary-soft shadow-lg font-label text-[14px] font-medium whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                add
+              </span>
+              <span>Nueva Tarea</span>
+            </button>
+          ) : (
+            <div />
+          )}
 
           <button
             type="button"
@@ -567,8 +855,10 @@ export default function App() {
                   if (dragOverCol === col.id) setDragOverCol(null);
                 }}
                 onDrop={(e) => handleDropOnColumn(e, col.id)}
-                className={`rounded-[24px] bg-surface-container/85 border p-4 flex flex-col gap-4 transition-colors duration-150 ${
-                  isDropTarget ? 'border-sage-green bg-surface-container-high/90' : 'border-outline-variant'
+                className={`rounded-[24px] bg-surface-container/88 backdrop-blur-[2px] border p-4 flex flex-col gap-4 transition-colors duration-150 ${
+                  isDropTarget
+                    ? 'border-sage-green bg-surface-container-high/90'
+                    : 'border-outline-variant'
                 }`}
               >
                 {/* Column Header Pill */}
@@ -592,6 +882,7 @@ export default function App() {
                     <PebbleCard
                       key={task.id}
                       task={task}
+                      membersById={membersById}
                       onOpen={setActiveTaskId}
                       onDragStart={handleDragStart}
                     />
@@ -601,29 +892,31 @@ export default function App() {
                     <div className="rounded-[18px] border border-dashed border-outline-variant px-4 py-6 text-center text-[12px] text-soft-lilac/80">
                       {normalizedQuery
                         ? 'Sin coincidencias en esta columna.'
-                        : 'Arrastra una tarjeta aquí o crea una nueva.'}
+                        : 'Arrastra una tarjeta aquí.'}
                     </div>
                   )}
                 </div>
 
-                {/* "+ Add another card" Footer Link with floral icon */}
-                <button
-                  type="button"
-                  onClick={() => setNewTaskModalState({ open: true, defaultColumn: col.id })}
-                  className="inline-flex items-center gap-1.5 pt-1 text-soft-lilac hover:text-sage-green transition-colors duration-150 font-body text-[12px] leading-[18px] self-start"
-                >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                    local_florist
-                  </span>
-                  <span>+ Add another card</span>
-                </button>
+                {/* "+ Add another card" Footer Link (Admins) */}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setNewTaskModalState({ open: true, defaultColumn: col.id })}
+                    className="inline-flex items-center gap-1.5 pt-1 text-soft-lilac hover:text-sage-green transition-colors duration-150 font-body text-[12px] leading-[18px] self-start"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      local_florist
+                    </span>
+                    <span>+ Add another card</span>
+                  </button>
+                )}
               </section>
             );
           })}
         </div>
       </main>
 
-      {/* Desktop Floating Sage-Green Global Chat Button (Bottom-Right) */}
+      {/* Desktop Floating Sage-Green Global Chat Button */}
       <button
         type="button"
         onClick={() => setGlobalChatOpen(true)}
@@ -639,49 +932,153 @@ export default function App() {
         <span className="font-label text-[14px] leading-[20px] font-medium">Coordinación</span>
       </button>
 
-      {/* LEVEL 1: Global Chat Slide-Over Drawer */}
+      {/* Real-Time Offline Status Indicator */}
+      <OfflineBanner />
+
+      {/* LEVEL 1: Real-Time Global Chat Slide-Over Drawer */}
       <GlobalChatDrawer
         open={globalChatOpen}
         messages={globalMessages}
         pinnedAnnouncement={pinnedAnnouncement}
-        currentUserId={currentUserId}
+        currentMember={myProfile}
+        isAdmin={isAdmin}
+        membersById={membersById}
+        activeMemberCount={Math.max(1, activeMembersCount)}
         onClose={() => setGlobalChatOpen(false)}
-        onSendMessage={handleSendGlobalMessage}
-        onUpdatePinned={setPinnedAnnouncement}
+        onSendMessage={async (payload) => {
+          await sendGlobalChatMessage({
+            author: myProfile,
+            ...payload,
+          });
+        }}
+        onUpdatePinned={async (text) => {
+          await updatePinnedAnnouncement(text, myProfile.uid);
+        }}
+        onOpenLightbox={(src, alt) => setLightbox({ src, alt })}
       />
 
-      {/* LEVEL 2: Task Detail Modal with Contextual Thread */}
+      {/* LEVEL 2: Real-Time Task Detail Modal */}
       <TaskDetailModal
         task={activeTask}
-        currentUserId={currentUserId}
+        currentMember={myProfile}
+        isAdmin={isAdmin}
+        members={members.filter((m) => m.status === 'active')}
+        membersById={membersById}
         onClose={() => setActiveTaskId(null)}
-        onAdvanceStage={handleAdvanceStage}
-        onToggleMilestone={handleToggleMilestone}
-        onAddMilestone={handleAddMilestone}
-        onSendMessage={handleSendTaskMessage}
+        onAdvanceStage={async (task, nextCol) => {
+          await updateTaskStage(task, nextCol);
+        }}
+        onToggleMilestone={async (task, milestoneId) => {
+          const updated = task.milestones.map((m) =>
+            m.id === milestoneId ? { ...m, done: !m.done } : m
+          );
+          await updateTaskMilestones(task.id, updated);
+        }}
+        onAddMilestone={async (task, label) => {
+          const updated = [
+            ...task.milestones,
+            { id: `m_${Date.now().toString(36)}`, label, done: false },
+          ];
+          await updateTaskMilestones(task.id, updated);
+        }}
+        onUpdateAssignees={async (taskId, assignees) => {
+          await updateTaskAssignees(taskId, assignees);
+        }}
+        onUpdateCoverImage={async (taskId, img) => {
+          await updateTaskCoverImage(taskId, img);
+        }}
+        onDeleteTask={async (taskId) => {
+          await deleteTaskInFirestore(taskId);
+        }}
+        onSendMessage={async (payload) => {
+          await sendTaskThreadMessage({
+            taskId: payload.taskId,
+            author: myProfile,
+            text: payload.text,
+            imageUrl: payload.imageUrl,
+            imageAlt: payload.imageAlt,
+            attachment: payload.attachment,
+          });
+        }}
+        onOpenLightbox={(src, alt) => setLightbox({ src, alt })}
       />
 
-      {/* Create New Card Modal */}
+      {/* Create New Card Modal (Admins) */}
       <NewTaskModal
         open={newTaskModalState.open}
         defaultColumn={newTaskModalState.defaultColumn}
-        currentUserId={currentUserId}
+        currentUserId={myProfile.uid}
+        members={members.filter((m) => m.status === 'active')}
+        roles={roles}
         onClose={() => setNewTaskModalState((prev) => ({ ...prev, open: false }))}
-        onCreate={handleCreateTask}
+        onCreate={async (payload) => {
+          await createTaskInFirestore({
+            ...payload,
+            createdBy: myProfile.uid,
+          });
+          setMobileActiveCol(payload.column);
+        }}
       />
 
-      {/* Help & Team Directory Modals */}
-      <HelpModal
-        open={helpOpen}
-        onClose={() => setHelpOpen(false)}
-        onResetDemo={handleResetDemo}
+      {/* Admin Team, Custom Roles & Ranks Modal */}
+      <AdminTeamRolesModal
+        open={teamRolesOpen}
+        isAdmin={isAdmin}
+        currentUserId={myProfile.uid}
+        members={members}
+        memberEmails={memberEmails}
+        roles={roles}
+        invitations={invitations}
+        onClose={() => setTeamRolesOpen(false)}
+        onAssignMember={async (payload) => {
+          await assignMemberRoleAndRank({
+            ...payload,
+            grantedBy: myProfile.uid,
+          });
+        }}
+        onUpdateMemberPhoto={async (memberId, photoURL) => {
+          await updateMemberPhotoAsAdmin(memberId, photoURL);
+        }}
+        onInviteMember={async (payload) => {
+          await inviteOrPreassignMember({
+            ...payload,
+            createdBy: myProfile.uid,
+          });
+        }}
+        onDeleteInvitation={async (email, removeAdminEmail) => {
+          await deleteInvitation(email, removeAdminEmail);
+        }}
+        onCreateRole={async (payload) => {
+          await createCustomRole({
+            ...payload,
+            createdBy: myProfile.uid,
+          });
+        }}
+        onDeleteRole={async (roleId) => {
+          await deleteCustomRole(roleId);
+        }}
       />
 
-      <TeamInfoModal
-        open={teamModalOpen}
-        currentUserId={currentUserId}
-        onSelectUser={setCurrentUserId}
-        onClose={() => setTeamModalOpen(false)}
+      {/* Mi Perfil & Personal Preferences Modal */}
+      <ProfileModal
+        open={profileOpen}
+        profile={myProfile}
+        email={user.email ?? ''}
+        onClose={() => setProfileOpen(false)}
+        onSave={async (payload) => {
+          await updateOwnProfilePreferences(myProfile.uid, payload);
+        }}
+        onSignOut={handleSignOut}
+      />
+
+      {/* Help Modal */}
+      <HelpModal open={helpOpen} isAdmin={isAdmin} onClose={() => setHelpOpen(false)} />
+
+      {/* Full-Screen Real-Time Image Lightbox */}
+      <ImageLightbox
+        src={lightbox.src}
+        alt={lightbox.alt}
+        onClose={() => setLightbox({ src: null })}
       />
     </div>
   );
