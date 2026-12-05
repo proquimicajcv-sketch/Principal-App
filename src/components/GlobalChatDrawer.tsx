@@ -113,6 +113,7 @@ export function GlobalChatDrawer({
   const [confirmClearChat, setConfirmClearChat] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const draftTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const allAiMedals = [...DEFAULT_AI_MEDALS, ...customMedals];
 
@@ -129,6 +130,12 @@ export function GlobalChatDrawer({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, messages.length, onClose]);
+
+  useEffect(() => {
+    if (!draft && draftTextareaRef.current) {
+      draftTextareaRef.current.style.height = '';
+    }
+  }, [draft]);
 
   if (!open) return null;
 
@@ -931,132 +938,155 @@ export function GlobalChatDrawer({
           />
         )}
 
-        {/* Composer Footer */}
+        {/* Composer Footer — Spacious Two-Row Layout */}
         <form
           onSubmit={handleSubmit}
-          className="px-4 py-3 border-t border-outline-variant bg-surface-container-high flex items-center gap-1.5 shrink-0"
+          className="px-4 py-3 border-t border-outline-variant bg-surface-container-high flex flex-col gap-2 shrink-0"
         >
-          <button
-            type="button"
-            onClick={() => {
-              setShowMedalTray((v) => !v);
-              setShowImageBar(false);
-              setShowLinkBar(false);
-              setShowVoiceRecorder(false);
-            }}
-            title="Enviar Medalla IA o Icono"
-            aria-label="Enviar Medalla IA o Icono"
-            className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
-              showMedalTray
-                ? 'bg-primary text-on-primary'
-                : 'bg-surface-container text-[#E8B84B] hover:bg-primary hover:text-on-primary'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-              workspace_premium
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setShowLinkBar((v) => !v);
-              setShowImageBar(false);
-              setShowMedalTray(false);
-              setShowVoiceRecorder(false);
-            }}
-            title="Compartir enlace de Google Drive o documento"
-            aria-label="Compartir enlace de Google Drive o documento"
-            className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
-              showLinkBar
-                ? 'bg-secondary text-on-secondary'
-                : 'bg-surface-container text-[#79B4FF] hover:bg-secondary hover:text-on-secondary'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-              add_link
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setShowImageBar((v) => !v);
-              setShowLinkBar(false);
-              setShowMedalTray(false);
-              setShowVoiceRecorder(false);
-            }}
-            title="Enviar imagen o URL"
-            aria-label="Enviar imagen o URL"
-            className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
-              showImageBar
-                ? 'bg-secondary text-on-secondary'
-                : 'bg-surface-container text-sage-green hover:bg-secondary hover:text-on-secondary'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-              add_photo_alternate
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setShowVoiceRecorder((v) => !v);
-              setShowImageBar(false);
-              setShowLinkBar(false);
-              setShowMedalTray(false);
-            }}
-            title="Grabar o enviar nota de voz"
-            aria-label="Grabar o enviar nota de voz"
-            className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors shrink-0 ${
-              showVoiceRecorder
-                ? 'bg-[#BA1A1A] text-white border-[#FFB4AB] animate-pulse'
-                : 'bg-surface-container text-[#FFB4AB] border-outline-variant hover:bg-[#BA1A1A] hover:text-white'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-              mic
-            </span>
-          </button>
-
-          <input
-            type="text"
+          <textarea
+            ref={draftTextareaRef}
+            rows={2}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="Mensaje, enlace de Drive o URL..."
+            onChange={(e) => {
+              setDraft(e.target.value);
+              e.currentTarget.style.height = 'auto';
+              e.currentTarget.style.height = `${Math.min(130, Math.max(54, e.currentTarget.scrollHeight))}px`;
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                const fakeEvent = { preventDefault: () => {} } as FormEvent;
+                void handleSubmit(fakeEvent);
+              }
+            }}
+            placeholder="Escribe tu mensaje, pega un enlace de Drive o URL... (Enter para enviar)"
             aria-label="Escribir anuncio al equipo"
-            className="flex-1 min-w-0 rounded-full bg-surface-container border border-outline-variant px-3.5 py-2 text-[13px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none"
+            className="w-full min-h-[54px] max-h-[130px] rounded-[18px] bg-surface-container border border-outline-variant px-4 py-2.5 text-[13px] leading-[19px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none resize-none organic-scroll"
           />
 
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={async () => {
-                const trimmed = draft.trim();
-                if (!trimmed) return;
-                setDraft('');
-                await onSendMessage({ text: trimmed, pinAsAnnouncement: true });
-              }}
-              title="Enviar y fijar como aviso"
-              aria-label="Enviar y fijar como aviso"
-              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-soft-lilac border border-outline-variant hover:text-sage-green transition-colors shrink-0"
-            >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                keep
-              </span>
-            </button>
-          )}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMedalTray((v) => !v);
+                  setShowImageBar(false);
+                  setShowLinkBar(false);
+                  setShowVoiceRecorder(false);
+                }}
+                title="Enviar Medalla IA o Icono"
+                aria-label="Enviar Medalla IA o Icono"
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
+                  showMedalTray
+                    ? 'bg-primary text-on-primary'
+                    : 'bg-surface-container text-[#E8B84B] hover:bg-primary hover:text-on-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                  workspace_premium
+                </span>
+              </button>
 
-          <button
-            type="submit"
-            aria-label="Enviar anuncio"
-            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-secondary text-on-secondary hover:bg-primary-soft transition-colors duration-150 shrink-0"
-          >
-            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-              send
-            </span>
-          </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLinkBar((v) => !v);
+                  setShowImageBar(false);
+                  setShowMedalTray(false);
+                  setShowVoiceRecorder(false);
+                }}
+                title="Compartir enlace de Google Drive o documento"
+                aria-label="Compartir enlace de Google Drive o documento"
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
+                  showLinkBar
+                    ? 'bg-secondary text-on-secondary'
+                    : 'bg-surface-container text-[#79B4FF] hover:bg-secondary hover:text-on-secondary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                  add_link
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowImageBar((v) => !v);
+                  setShowLinkBar(false);
+                  setShowMedalTray(false);
+                  setShowVoiceRecorder(false);
+                }}
+                title="Enviar imagen o URL"
+                aria-label="Enviar imagen o URL"
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
+                  showImageBar
+                    ? 'bg-secondary text-on-secondary'
+                    : 'bg-surface-container text-sage-green hover:bg-secondary hover:text-on-secondary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                  add_photo_alternate
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowVoiceRecorder((v) => !v);
+                  setShowImageBar(false);
+                  setShowLinkBar(false);
+                  setShowMedalTray(false);
+                }}
+                title="Grabar o enviar nota de voz"
+                aria-label="Grabar o enviar nota de voz"
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors shrink-0 ${
+                  showVoiceRecorder
+                    ? 'bg-[#BA1A1A] text-white border-[#FFB4AB] animate-pulse'
+                    : 'bg-surface-container text-[#FFB4AB] border-outline-variant hover:bg-[#BA1A1A] hover:text-white'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                  mic
+                </span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {isAdmin && (
+                <button
+                  type="button"
+                  disabled={!draft.trim()}
+                  onClick={async () => {
+                    const trimmed = draft.trim();
+                    if (!trimmed) return;
+                    setDraft('');
+                    await onSendMessage({ text: trimmed, pinAsAnnouncement: true });
+                  }}
+                  title="Enviar y fijar como aviso"
+                  aria-label="Enviar y fijar como aviso"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-soft-lilac border border-outline-variant hover:text-sage-green transition-colors shrink-0 disabled:opacity-45"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    keep
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="submit"
+                disabled={
+                  !draft.trim() && !imageUrl.trim() && !selectedMedal && !normalizedDraftDriveLink
+                }
+                aria-label="Enviar anuncio"
+                className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-full bg-secondary text-on-secondary font-label text-[12px] font-medium hover:bg-primary-soft transition-colors duration-150 shrink-0 disabled:opacity-45"
+              >
+                <span>Enviar</span>
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  send
+                </span>
+              </button>
+            </div>
+          </div>
         </form>
       </aside>
     </div>

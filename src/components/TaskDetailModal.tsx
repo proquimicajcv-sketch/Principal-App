@@ -122,7 +122,7 @@ export function TaskDetailModal({
   const [confirmClearThread, setConfirmClearThread] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const coverFileRef = useRef<HTMLInputElement>(null);
   const docFileInputRef = useRef<HTMLInputElement>(null);
@@ -211,6 +211,12 @@ export function TaskDetailModal({
     setEditingMessageText('');
     setConfirmClearThread(false);
   }, [taskId]);
+
+  useEffect(() => {
+    if (!commentText && inputRef.current) {
+      inputRef.current.style.height = '';
+    }
+  }, [commentText]);
 
   if (!task) return null;
 
@@ -1226,120 +1232,137 @@ export function TaskDetailModal({
             </div>
           )}
 
-          {/* Composer with Drive Link, Image/URL, Voice Note, Clip & @ Mention */}
+          {/* Composer — Spacious Two-Row Layout with Full-Width Multiline Textarea */}
           <form
             onSubmit={handleSubmitMessage}
-            className="pt-3 border-t border-outline-variant flex items-center gap-1.5 shrink-0"
+            className="pt-3 border-t border-outline-variant flex flex-col gap-2 shrink-0"
           >
-            <button
-              type="button"
-              onClick={() => {
-                setShowLinkBar((v) => !v);
-                setShowImageBar(false);
-                setShowVoiceRecorder(false);
-              }}
-              title="Compartir enlace de Google Drive o documento"
-              aria-label="Compartir enlace de Google Drive o documento"
-              className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
-                showLinkBar
-                  ? 'bg-secondary text-on-secondary'
-                  : 'bg-surface-container-high text-[#79B4FF] hover:bg-secondary hover:text-on-secondary'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                add_link
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setShowImageBar((v) => !v);
-                setShowLinkBar(false);
-                setShowVoiceRecorder(false);
-              }}
-              title="Adjuntar imagen o URL"
-              aria-label="Adjuntar imagen o URL"
-              className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
-                showImageBar
-                  ? 'bg-secondary text-on-secondary'
-                  : 'bg-surface-container-high text-sage-green hover:bg-secondary hover:text-on-secondary'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                add_photo_alternate
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setShowVoiceRecorder((v) => !v);
-                setShowImageBar(false);
-                setShowLinkBar(false);
-              }}
-              title="Grabar o enviar nota de voz"
-              aria-label="Grabar o enviar nota de voz"
-              className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors shrink-0 ${
-                showVoiceRecorder
-                  ? 'bg-[#BA1A1A] text-white border-[#FFB4AB] animate-pulse'
-                  : 'bg-surface-container-high text-[#FFB4AB] border-outline-variant hover:bg-[#BA1A1A] hover:text-white'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                mic
-              </span>
-            </button>
-
-            <label
-              title="Adjuntar archivo"
-              aria-label="Adjuntar archivo"
-              className="cursor-pointer inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-soft-lilac hover:text-on-surface border border-outline-variant transition-colors shrink-0"
-            >
-              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                attach_file
-              </span>
-              <input
-                ref={docFileInputRef}
-                type="file"
-                onChange={handleAttachDocument}
-                className="hidden"
-              />
-            </label>
-
-            <button
-              type="button"
-              onClick={() => setShowMentionPicker((v) => !v)}
-              title="Etiquetar miembro con @"
-              aria-label="Etiquetar miembro"
-              className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant font-label text-[14px] font-medium transition-colors shrink-0 ${
-                showMentionPicker
-                  ? 'bg-secondary text-on-secondary'
-                  : 'bg-surface-container-high text-sage-green hover:bg-secondary hover:text-on-secondary'
-              }`}
-            >
-              @
-            </button>
-
-            <input
+            <textarea
               ref={inputRef}
-              type="text"
+              rows={2}
               value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              placeholder="Escribe o pega enlace de Drive..."
+              onChange={(e) => {
+                setCommentText(e.target.value);
+                e.currentTarget.style.height = 'auto';
+                e.currentTarget.style.height = `${Math.min(130, Math.max(52, e.currentTarget.scrollHeight))}px`;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  const fakeEvent = { preventDefault: () => {} } as FormEvent;
+                  void handleSubmitMessage(fakeEvent);
+                }
+              }}
+              placeholder="Escribe tu comentario o pega un enlace de Drive... (Enter para enviar)"
               aria-label="Escribir comentario en el hilo"
-              className="flex-1 min-w-0 rounded-full bg-surface-container-high border border-outline-variant px-4 py-2 text-[12px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none"
+              className="w-full min-h-[52px] max-h-[130px] rounded-[18px] bg-surface-container-high border border-outline-variant px-4 py-2.5 text-[13px] leading-[19px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none resize-none organic-scroll"
             />
 
-            <button
-              type="submit"
-              aria-label="Enviar comentario"
-              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-soft text-on-primary-soft hover:bg-sage-green hover:text-on-secondary transition-colors duration-150 shrink-0"
-            >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                send
-              </span>
-            </button>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowLinkBar((v) => !v);
+                    setShowImageBar(false);
+                    setShowVoiceRecorder(false);
+                  }}
+                  title="Compartir enlace de Google Drive o documento"
+                  aria-label="Compartir enlace de Google Drive o documento"
+                  className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
+                    showLinkBar
+                      ? 'bg-secondary text-on-secondary'
+                      : 'bg-surface-container-high text-[#79B4FF] hover:bg-secondary hover:text-on-secondary'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                    add_link
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowImageBar((v) => !v);
+                    setShowLinkBar(false);
+                    setShowVoiceRecorder(false);
+                  }}
+                  title="Adjuntar imagen o URL"
+                  aria-label="Adjuntar imagen o URL"
+                  className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
+                    showImageBar
+                      ? 'bg-secondary text-on-secondary'
+                      : 'bg-surface-container-high text-sage-green hover:bg-secondary hover:text-on-secondary'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                    add_photo_alternate
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowVoiceRecorder((v) => !v);
+                    setShowImageBar(false);
+                    setShowLinkBar(false);
+                  }}
+                  title="Grabar o enviar nota de voz"
+                  aria-label="Grabar o enviar nota de voz"
+                  className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors shrink-0 ${
+                    showVoiceRecorder
+                      ? 'bg-[#BA1A1A] text-white border-[#FFB4AB] animate-pulse'
+                      : 'bg-surface-container-high text-[#FFB4AB] border-outline-variant hover:bg-[#BA1A1A] hover:text-white'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                    mic
+                  </span>
+                </button>
+
+                <label
+                  title="Adjuntar archivo"
+                  aria-label="Adjuntar archivo"
+                  className="cursor-pointer inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-soft-lilac hover:text-on-surface border border-outline-variant transition-colors shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                    attach_file
+                  </span>
+                  <input
+                    ref={docFileInputRef}
+                    type="file"
+                    onChange={handleAttachDocument}
+                    className="hidden"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMentionPicker((v) => !v)}
+                  title="Etiquetar miembro con @"
+                  aria-label="Etiquetar miembro"
+                  className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant font-label text-[14px] font-medium transition-colors shrink-0 ${
+                    showMentionPicker
+                      ? 'bg-secondary text-on-secondary'
+                      : 'bg-surface-container-high text-sage-green hover:bg-secondary hover:text-on-secondary'
+                  }`}
+                >
+                  @
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={!commentText.trim() && !imageUrl.trim() && !normalizedThreadLink}
+                aria-label="Enviar comentario"
+                className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-full bg-primary-soft text-on-primary-soft font-label text-[12px] font-medium hover:bg-sage-green hover:text-on-secondary transition-colors duration-150 shrink-0 disabled:opacity-45"
+              >
+                <span>Enviar</span>
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  send
+                </span>
+              </button>
+            </div>
           </form>
         </section>
       </article>
