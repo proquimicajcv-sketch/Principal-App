@@ -1,6 +1,7 @@
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   limit,
   onSnapshot,
@@ -8,35 +9,51 @@ import {
   where,
   type Timestamp,
 } from 'firebase/firestore';
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react';
 import { AdminTeamRolesModal } from './components/AdminTeamRolesModal';
+import { AgendaSidebar } from './components/AgendaSidebar';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { Avatar } from './components/Avatar';
+import { DirectorPinModal } from './components/DirectorPinModal';
 import { GlobalChatDrawer } from './components/GlobalChatDrawer';
 import { ImageLightbox } from './components/ImageLightbox';
 import { HelpModal } from './components/InfoModals';
 import { LavenderBackdrop } from './components/LavenderBackdrop';
+import { MedalsModal } from './components/MedalsModal';
 import { NewTaskModal } from './components/NewTaskModal';
 import { PebbleCard } from './components/PebbleCard';
 import { ProfileModal } from './components/ProfileModal';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
 import { TaskDetailModal } from './components/TaskDetailModal';
 import {
+  CHAT_EMBLEM_URL,
   COLUMNS,
+  DHYLANA_PROVISIONAL_AVATAR_URL,
+  GENERAL_COORDINATOR_EMAIL,
   GENERAL_COORDINATOR_NAME,
   INITIAL_PINNED_ANNOUNCEMENT,
+  INSTITUTIONAL_DOMAIN,
 } from './data/initialData';
 import {
+  addManualMemberInFirestore,
   assignMemberRoleAndRank,
+  clearGlobalChatInFirestore,
+  clearTaskThreadInFirestore,
+  createCustomMedalInFirestore,
   createCustomRole,
   createTaskInFirestore,
   deleteCustomRole,
+  deleteGlobalChatMessageInFirestore,
   deleteInvitation,
   deleteTaskInFirestore,
+  deleteTaskThreadMessageInFirestore,
+  editGlobalChatMessageInFirestore,
+  editTaskThreadMessageInFirestore,
   ensureUserRegistered,
-  inviteOrPreassignMember,
+  grantMedalAwardInFirestore,
   sendGlobalChatMessage,
   sendTaskThreadMessage,
+  updateDirectorPinInFirestore,
   updateMemberPhotoAsAdmin,
   updateOwnProfilePreferences,
   updatePinnedAnnouncement,
@@ -45,15 +62,39 @@ import {
   updateTaskMilestones,
   updateTaskStage,
 } from './lib/boardService';
-import { auth, db, googleProvider, testFirestoreConnection, WORKSPACE_ID } from './lib/firebase';
+import {
+  auth,
+  clearCachedCalendarSession,
+  db,
+  getCachedCalendarEmail,
+  getCachedCalendarToken,
+  googleProvider,
+  isAllowedInstitutionalEmail,
+  WORKSPACE_ID,
+} from './lib/firebase';
 import { handleFirestoreError, OperationType } from './lib/firestoreError';
+import {
+  connectGoogleCalendar,
+  createGoogleCalendarEvent,
+  fetchGoogleCalendarMonthEvents,
+} from './lib/googleCalendar';
+import {
+  DEFAULT_DIRECTOR_PIN,
+  loadLocalWorkspace,
+  saveLocalWorkspace,
+  subscribeLocalWorkspaceSync,
+  type LocalWorkspaceState,
+} from './lib/localWorkspace';
 import { applyThemePreset } from './lib/themes';
 import type {
   BubbleColor,
+  CalendarEventItem,
   ColumnId,
   FloralIntensity,
   GlobalMessageItem,
   InvitationItem,
+  MedalAwardItem,
+  MedalCatalogItem,
   MemberProfile,
   RoleColor,
   RoleItem,
@@ -61,101 +102,181 @@ import type {
   ThemePresetId,
 } from './types/board';
 
-const LOCAL_PREF_KEY = 'ds_user_theme_v1';
+// Set to true later when ready to enforce mandatory @sps.ed.cr login screen on entry
+const REQUIRE_LOGIN_GATE = false;
+
+function buildHandle(name: string): string {
+  const first = name
+    .replace(/^(Lic\.?|Prof\.?|Dra?\.?|MSc\.?)\s+/i, '')
+    .trim()
+    .split(/\s+/)[0];
+  const clean = (first || 'Usuario').replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñ0-9]/g, '').slice(0, 20);
+  return `@${clean || 'Usuario'}`;
+}
 
 export default function App() {
+  // Firebase Auth State
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [bootstrapping, setBootstrapping] = useState(false);
-  const [authError, setAuthError] = useState('');
   const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [bootstrapping, setBootstrapping] = useState(false);
+  const [fbIsAdmin, setFbIsAdmin] = useState(false);
+  const [fbMyProfile, setFbMyProfile] = useState<MemberProfile | null>(null);
 
-  // Real-time Firestore collections
-  const [myProfile, setMyProfile] = useState<MemberProfile | null>(null);
-  const [pinnedAnnouncement, setPinnedAnnouncement] = useState(INITIAL_PINNED_ANNOUNCEMENT);
-  const [roles, setRoles] = useState<RoleItem[]>([]);
-  const [members, setMembers] = useState<MemberProfile[]>([]);
-  const [memberEmails, setMemberEmails] = useState<Record<string, string>>({});
-  const [invitations, setInvitations] = useState<InvitationItem[]>([]);
-  const [tasks, setTasks] = useState<TaskItem[]>([]);
-  const [globalMessages, setGlobalMessages] = useState<GlobalMessageItem[]>([]);
+  // Direct Edit Mode Local Workspace State (persistent in localStorage + BroadcastChannel real-time sync)
+  const [localState, setLocalState] = useState<LocalWorkspaceState>(() => loadLocalWorkspace());
+
+  // Firestore Live State (active when signed into Google @sps.ed.cr)
+  const [fbPinnedAnnouncement, setFbPinnedAnnouncement] = useState(INITIAL_PINNED_ANNOUNCEMENT);
+  const [fbDirectorPin, setFbDirectorPin] = useState(DEFAULT_DIRECTOR_PIN);
+  const [fbRoles, setFbRoles] = useState<RoleItem[]>([]);
+  const [fbMembers, setFbMembers] = useState<MemberProfile[]>([]);
+  const [fbMemberEmails, setFbMemberEmails] = useState<Record<string, string>>({});
+  const [fbInvitations, setFbInvitations] = useState<InvitationItem[]>([]);
+  const [fbTasks, setFbTasks] = useState<TaskItem[]>([]);
+  const [fbGlobalMessages, setFbGlobalMessages] = useState<GlobalMessageItem[]>([]);
+  const [fbCustomMedals, setFbCustomMedals] = useState<MedalCatalogItem[]>([]);
+  const [fbAwards, setFbAwards] = useState<MedalAwardItem[]>([]);
+
+  // Agenda Mensual & Google Calendar Live State (in-memory OAuth token only)
+  const [selectedDate, setSelectedDate] = useState('2026-12-04');
+  const [calYear, setCalYear] = useState(2026);
+  const [calMonth, setCalMonth] = useState(11); // December (0-indexed)
+  const [agendaMobileOpen, setAgendaMobileOpen] = useState(false);
+  const [agendaDesktopOpen, setAgendaDesktopOpen] = useState(true);
+  const [googleEvents, setGoogleEvents] = useState<CalendarEventItem[]>([]);
+  const [googleConnected, setGoogleConnected] = useState(false);
+  const [googleEmail, setGoogleEmail] = useState<string | null>(null);
+  const [googleSyncing, setGoogleSyncing] = useState(false);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  const [pendingGoogleExport, setPendingGoogleExport] = useState<{
+    title: string;
+    date: string;
+    startTime: string;
+    description: string;
+  } | null>(null);
+  const [exportingGoogle, setExportingGoogle] = useState(false);
+
+  // Director Thread Moderation PIN State (Temporary default: 1111)
+  const [directorUnlocked, setDirectorUnlocked] = useState(false);
+  const [pinModalState, setPinModalState] = useState<{
+    open: boolean;
+    actionDescription: string;
+    onSuccess: (() => void) | null;
+  }>({ open: false, actionDescription: '', onSuccess: null });
 
   // UI state
-  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [mobileActiveCol, setMobileActiveCol] = useState<ColumnId>('pendientes');
-  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
-  const [globalChatOpen, setGlobalChatOpen] = useState(false);
-  const [newTaskModalState, setNewTaskModalState] = useState<{
-    open: boolean;
-    defaultColumn: ColumnId;
-  }>({ open: false, defaultColumn: 'pendientes' });
-  const [helpOpen, setHelpOpen] = useState(false);
+  const [activeMobileCol, setActiveMobileCol] = useState<ColumnId>('pendientes');
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [teamRolesOpen, setTeamRolesOpen] = useState(false);
+  const [medalsOpen, setMedalsOpen] = useState(false);
+  const [medalsInitialRecipient, setMedalsInitialRecipient] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [lightbox, setLightbox] = useState<{ src: string | null; alt?: string }>({ src: null });
-
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<ColumnId | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
-  // Apply cached theme on initial load
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(LOCAL_PREF_KEY) as ThemePresetId | null;
-      if (saved) applyThemePreset(saved);
-    } catch {
-      // Ignore storage access errors
-    }
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
   }, []);
 
-  // Apply user's synced personal theme preset from Mi Perfil
   useEffect(() => {
-    if (!myProfile?.themePreset) return;
-    applyThemePreset(myProfile.themePreset);
-    try {
-      localStorage.setItem(LOCAL_PREF_KEY, myProfile.themePreset);
-    } catch {
-      // Ignore storage access errors
-    }
-  }, [myProfile?.themePreset]);
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3600);
+    return () => clearTimeout(t);
+  }, [toast]);
 
-  // Auth listener & startup connection test
+  // Cross-tab real-time sync for Direct Edit Mode
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      setUser(firebaseUser);
-      setAuthReady(true);
+    return subscribeLocalWorkspaceSync((next) => {
+      setLocalState(next);
+    });
+  }, []);
 
-      if (!firebaseUser) {
-        setIsAdmin(false);
-        setMyProfile(null);
-        setTasks([]);
-        setMembers([]);
-        setRoles([]);
-        setGlobalMessages([]);
-        setMemberEmails({});
-        setInvitations([]);
+  const updateLocal = useCallback(
+    (updater: (prev: LocalWorkspaceState) => LocalWorkspaceState) => {
+      setLocalState((prev) => {
+        const next = updater(prev);
+        saveLocalWorkspace(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  // Firebase Auth listener (passive when REQUIRE_LOGIN_GATE is false)
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthError('');
+
+      if (!nextUser) {
+        clearCachedCalendarSession();
+        setGoogleConnected(false);
+        setGoogleEmail(null);
+        setGoogleEvents([]);
+        setDirectorUnlocked(false);
+        setFbIsAdmin(false);
+        setFbMyProfile(null);
+        setFbRoles([]);
+        setFbMembers([]);
+        setFbMemberEmails({});
+        setFbInvitations([]);
+        setFbTasks([]);
+        setFbGlobalMessages([]);
+        setFbCustomMedals([]);
+        setFbAwards([]);
+        setBootstrapping(false);
+        setAuthReady(true);
+        return;
+      }
+
+      // Enforce institutional @sps.ed.cr Google domain for Firestore workspace access
+      const email = (nextUser.email || '').trim().toLowerCase();
+      if (!isAllowedInstitutionalEmail(email)) {
+        // In Direct Edit Mode, allow personal Google account solely for Google Calendar OAuth sync without logging into Firestore
+        if (!REQUIRE_LOGIN_GATE && getCachedCalendarToken()) {
+          setFbIsAdmin(false);
+          setFbMyProfile(null);
+          setBootstrapping(false);
+          setAuthReady(true);
+          return;
+        }
+        setAuthError(
+          `Solo se permiten cuentas institucionales terminadas en ${INSTITUTIONAL_DOMAIN}.`
+        );
+        showToast(`Usa una cuenta institucional terminada en ${INSTITUTIONAL_DOMAIN}.`);
+        await signOut(auth);
+        setBootstrapping(false);
+        setAuthReady(true);
         return;
       }
 
       setBootstrapping(true);
       try {
-        await testFirestoreConnection();
-        const { isAdmin: adminFlag } = await ensureUserRegistered(firebaseUser);
-        setIsAdmin(adminFlag);
+        const res = await ensureUserRegistered(nextUser);
+        setFbIsAdmin(res.isAdmin);
       } catch (err) {
-        console.error('Auth registration sync error:', err);
+        setAuthError(
+          err instanceof Error ? err.message : 'No se pudo inicializar tu cuenta en el tablero.'
+        );
       } finally {
         setBootstrapping(false);
+        setAuthReady(true);
       }
     });
-
     return unsubscribe;
-  }, []);
+  }, [showToast]);
 
-  const uid = user?.uid ?? null;
+  const uid = user && isAllowedInstitutionalEmail(user.email || '') ? user.uid : null;
 
-  // Listener 1: Own Member Profile (runs even for pending users so approval unlocks board in real time!)
+  // Listener 1: Current user's Firestore profile
   useEffect(() => {
     if (!authReady || !uid) return;
     const path = `members/${uid}`;
@@ -163,7 +284,7 @@ export default function App() {
       doc(db, 'members', uid),
       (snap) => {
         if (!snap.exists()) {
-          setMyProfile(null);
+          setFbMyProfile(null);
           return;
         }
         const d = snap.data();
@@ -178,55 +299,51 @@ export default function App() {
           rank: String(d.rank || 'Pendiente de asignación'),
           handle: String(d.handle || '@Usuario'),
           isAdmin: Boolean(d.isAdmin),
-          status: d.status === 'active' ? 'active' : 'pending',
+          status: (d.status === 'active' ? 'active' : 'pending') as MemberProfile['status'],
           themePreset: (d.themePreset as ThemePresetId) || 'lavanda',
           floralIntensity: (d.floralIntensity as FloralIntensity) || 'medium',
           bubbleColor: (d.bubbleColor as BubbleColor) || 'sage',
         };
-        setMyProfile(profile);
-        if (profile.isAdmin) setIsAdmin(true);
+        setFbMyProfile(profile);
+        if (profile.isAdmin) setFbIsAdmin(true);
       },
       (error) => {
         handleFirestoreError(error, OperationType.GET, path);
       }
     );
-
     return unsubscribe;
   }, [authReady, uid, user?.displayName]);
 
-  const canAccessWorkspace = Boolean(
-    authReady && uid && !bootstrapping && (isAdmin || myProfile?.status === 'active')
+  // Are we actively connected to live Firebase Firestore as an approved user?
+  const isFirebaseConnected = Boolean(
+    authReady && uid && !bootstrapping && (fbIsAdmin || fbMyProfile?.status === 'active')
   );
 
-  // Listener 2: Board Config (pinned announcement)
+  // Listener 2: Board Config
   useEffect(() => {
-    if (!canAccessWorkspace) return;
-    const unsubscribe = onSnapshot(
+    if (!isFirebaseConnected) return;
+    return onSnapshot(
       doc(db, 'config', 'board'),
       (snap) => {
         if (snap.exists()) {
           const d = snap.data();
           if (typeof d.pinnedAnnouncement === 'string') {
-            setPinnedAnnouncement(d.pinnedAnnouncement);
+            setFbPinnedAnnouncement(d.pinnedAnnouncement);
+          }
+          if (typeof d.directorPin === 'string' && d.directorPin.trim().length >= 4) {
+            setFbDirectorPin(d.directorPin.trim());
           }
         }
       },
-      (error) => {
-        handleFirestoreError(error, OperationType.GET, 'config/board');
-      }
+      (error) => handleFirestoreError(error, OperationType.GET, 'config/board')
     );
-    return unsubscribe;
-  }, [canAccessWorkspace]);
+  }, [isFirebaseConnected]);
 
   // Listener 3: Custom Roles
   useEffect(() => {
-    if (!canAccessWorkspace) return;
-    const q = query(
-      collection(db, 'roles'),
-      where('workspaceId', '==', WORKSPACE_ID),
-      limit(50)
-    );
-    const unsubscribe = onSnapshot(
+    if (!isFirebaseConnected) return;
+    const q = query(collection(db, 'roles'), where('workspaceId', '==', WORKSPACE_ID), limit(50));
+    return onSnapshot(
       q,
       (snap) => {
         const list: RoleItem[] = snap.docs
@@ -245,35 +362,36 @@ export default function App() {
             };
           })
           .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
-        setRoles(list);
+        setFbRoles(list);
       },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'roles');
-      }
+      (error) => handleFirestoreError(error, OperationType.LIST, 'roles')
     );
-    return unsubscribe;
-  }, [canAccessWorkspace]);
+  }, [isFirebaseConnected]);
 
   // Listener 4: Team Members Directory
   useEffect(() => {
-    if (!canAccessWorkspace) return;
+    if (!isFirebaseConnected) return;
     const q = query(
       collection(db, 'members'),
       where('workspaceId', '==', WORKSPACE_ID),
       limit(100)
     );
-    const unsubscribe = onSnapshot(
+    return onSnapshot(
       q,
       (snap) => {
         const list: MemberProfile[] = snap.docs
           .map((docSnap) => {
             const d = docSnap.data();
+            let photoURL = String(d.photoURL || '');
+            if (docSnap.id === 'lic_dhylana_cespedes' && (!photoURL || photoURL.includes('avatar_dhylana_'))) {
+              photoURL = DHYLANA_PROVISIONAL_AVATAR_URL;
+            }
             return {
               id: docSnap.id,
               workspaceId: String(d.workspaceId || WORKSPACE_ID),
               uid: String(d.uid || docSnap.id),
               displayName: String(d.displayName || 'Integrante'),
-              photoURL: String(d.photoURL || ''),
+              photoURL,
               roleId: String(d.roleId || 'pendiente'),
               roleName: String(d.roleName || 'Cuenta Nueva'),
               rank: String(d.rank || 'Pendiente'),
@@ -292,52 +410,35 @@ export default function App() {
             if (a.isAdmin !== b.isAdmin) return a.isAdmin ? -1 : 1;
             return a.displayName.localeCompare(b.displayName);
           });
-        setMembers(list);
+        setFbMembers(list);
       },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'members');
-      }
+      (error) => handleFirestoreError(error, OperationType.LIST, 'members')
     );
-    return unsubscribe;
-  }, [canAccessWorkspace]);
+  }, [isFirebaseConnected]);
 
   // Listener 5: Admin-only Member Private Emails & Invitations
   useEffect(() => {
-    if (!canAccessWorkspace || !isAdmin) {
-      setMemberEmails({});
-      setInvitations([]);
+    if (!isFirebaseConnected || !fbIsAdmin) {
+      setFbMemberEmails({});
+      setFbInvitations([]);
       return;
     }
 
-    const qPrivate = query(
-      collection(db, 'memberPrivate'),
-      where('workspaceId', '==', WORKSPACE_ID),
-      limit(100)
-    );
     const unsubPrivate = onSnapshot(
-      qPrivate,
+      query(collection(db, 'memberPrivate'), where('workspaceId', '==', WORKSPACE_ID), limit(100)),
       (snap) => {
         const map: Record<string, string> = {};
         snap.docs.forEach((docSnap) => {
           const d = docSnap.data();
-          if (typeof d.email === 'string') {
-            map[docSnap.id] = d.email;
-          }
+          if (typeof d.email === 'string') map[docSnap.id] = d.email;
         });
-        setMemberEmails(map);
+        setFbMemberEmails(map);
       },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'memberPrivate');
-      }
+      (error) => handleFirestoreError(error, OperationType.LIST, 'memberPrivate')
     );
 
-    const qInvites = query(
-      collection(db, 'invitations'),
-      where('workspaceId', '==', WORKSPACE_ID),
-      limit(100)
-    );
     const unsubInvites = onSnapshot(
-      qInvites,
+      query(collection(db, 'invitations'), where('workspaceId', '==', WORKSPACE_ID), limit(100)),
       (snap) => {
         const list: InvitationItem[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
@@ -353,29 +454,22 @@ export default function App() {
             createdBy: String(d.createdBy || ''),
           };
         });
-        setInvitations(list);
+        setFbInvitations(list);
       },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'invitations');
-      }
+      (error) => handleFirestoreError(error, OperationType.LIST, 'invitations')
     );
 
     return () => {
       unsubPrivate();
       unsubInvites();
     };
-  }, [canAccessWorkspace, isAdmin]);
+  }, [isFirebaseConnected, fbIsAdmin]);
 
   // Listener 6: Live Kanban Tasks
   useEffect(() => {
-    if (!canAccessWorkspace) return;
-    const q = query(
-      collection(db, 'tasks'),
-      where('workspaceId', '==', WORKSPACE_ID),
-      limit(120)
-    );
-    const unsubscribe = onSnapshot(
-      q,
+    if (!isFirebaseConnected) return;
+    return onSnapshot(
+      query(collection(db, 'tasks'), where('workspaceId', '==', WORKSPACE_ID), limit(120)),
       (snap) => {
         const list: TaskItem[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
@@ -395,27 +489,21 @@ export default function App() {
             imageUrl: String(d.imageUrl || ''),
             commentCount: typeof d.commentCount === 'number' ? d.commentCount : 0,
             createdBy: String(d.createdBy || ''),
+            dueDate: typeof d.dueDate === 'string' ? d.dueDate : undefined,
+            dueTime: typeof d.dueTime === 'string' ? d.dueTime : undefined,
           };
         });
-        setTasks(list);
+        setFbTasks(list);
       },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'tasks');
-      }
+      (error) => handleFirestoreError(error, OperationType.LIST, 'tasks')
     );
-    return unsubscribe;
-  }, [canAccessWorkspace]);
+  }, [isFirebaseConnected]);
 
-  // Listener 7: Live Global Coordination Chat
+  // Listener 7: Live Global Coordination Chat (client-side sorted to avoid composite index requirements)
   useEffect(() => {
-    if (!canAccessWorkspace) return;
-    const q = query(
-      collection(db, 'globalMessages'),
-      where('workspaceId', '==', WORKSPACE_ID),
-      limit(120)
-    );
-    const unsubscribe = onSnapshot(
-      q,
+    if (!isFirebaseConnected) return;
+    return onSnapshot(
+      query(collection(db, 'globalMessages'), where('workspaceId', '==', WORKSPACE_ID), limit(120)),
       { includeMetadataChanges: true },
       (snap) => {
         const list: GlobalMessageItem[] = snap.docs
@@ -432,20 +520,141 @@ export default function App() {
               text: String(d.text || ''),
               imageUrl: String(d.imageUrl || ''),
               imageAlt: String(d.imageAlt || ''),
+              medalId: d.medalId ? String(d.medalId) : undefined,
+              medalName: d.medalName ? String(d.medalName) : undefined,
+              medalKind:
+                d.medalKind === 'ai_medal' || d.medalKind === 'icon' ? d.medalKind : undefined,
+              medalImageUrl: d.medalImageUrl ? String(d.medalImageUrl) : undefined,
+              medalIcon: d.medalIcon ? String(d.medalIcon) : undefined,
+              medalAccent: d.medalAccent ? String(d.medalAccent) : undefined,
+              medalRecipientName: d.medalRecipientName ? String(d.medalRecipientName) : undefined,
               type: (d.type === 'sage' ? 'sage' : 'lilac') as 'sage' | 'lilac',
               createdAtMs: ts?.toMillis ? ts.toMillis() : Date.now(),
+              edited: Boolean(d.edited),
               pending: docSnap.metadata.hasPendingWrites,
             };
           })
           .sort((a, b) => a.createdAtMs - b.createdAtMs);
-        setGlobalMessages(list);
+        setFbGlobalMessages(list);
       },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'globalMessages');
-      }
+      (error) => handleFirestoreError(error, OperationType.LIST, 'globalMessages')
     );
-    return unsubscribe;
-  }, [canAccessWorkspace]);
+  }, [isFirebaseConnected]);
+
+  // Listener 8: Custom Medals & Awards
+  useEffect(() => {
+    if (!isFirebaseConnected) return;
+    const unsubMedals = onSnapshot(
+      query(collection(db, 'medals'), where('workspaceId', '==', WORKSPACE_ID), limit(50)),
+      (snap) => {
+        const list: MedalCatalogItem[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            workspaceId: String(d.workspaceId || WORKSPACE_ID),
+            name: String(d.name || 'Medalla'),
+            subtitle: String(d.subtitle || ''),
+            kind: d.kind === 'icon' ? 'icon' : 'ai_medal',
+            imageUrl: String(d.imageUrl || ''),
+            isCustom: true,
+            createdBy: String(d.createdBy || ''),
+          };
+        });
+        setFbCustomMedals(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'medals')
+    );
+
+    const unsubAwards = onSnapshot(
+      query(collection(db, 'awards'), where('workspaceId', '==', WORKSPACE_ID), limit(120)),
+      (snap) => {
+        const list: MedalAwardItem[] = snap.docs
+          .map((docSnap) => {
+            const d = docSnap.data();
+            const ts = d.createdAt as Timestamp | null | undefined;
+            return {
+              id: docSnap.id,
+              workspaceId: String(d.workspaceId || WORKSPACE_ID),
+              recipientId: String(d.recipientId || ''),
+              recipientName: String(d.recipientName || ''),
+              medalId: String(d.medalId || ''),
+              medalName: String(d.medalName || ''),
+              medalKind: (d.medalKind === 'icon' ? 'icon' : 'ai_medal') as 'ai_medal' | 'icon',
+              medalImageUrl: String(d.medalImageUrl || ''),
+              medalIcon: String(d.medalIcon || ''),
+              medalAccent: String(d.medalAccent || '#E8B84B'),
+              reason: String(d.reason || ''),
+              awardedById: String(d.awardedById || ''),
+              awardedByName: String(d.awardedByName || GENERAL_COORDINATOR_NAME),
+              createdAtMs: ts?.toMillis ? ts.toMillis() : Date.now(),
+            };
+          })
+          .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        setFbAwards(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'awards')
+    );
+
+    return () => {
+      unsubMedals();
+      unsubAwards();
+    };
+  }, [isFirebaseConnected]);
+
+  // Unified data selectors (Firestore when signed in, Local Direct Edit Mode otherwise)
+  const pinnedAnnouncement = isFirebaseConnected
+    ? fbPinnedAnnouncement
+    : localState.pinnedAnnouncement;
+  const directorPin = isFirebaseConnected ? fbDirectorPin : localState.directorPin || DEFAULT_DIRECTOR_PIN;
+  const roles = isFirebaseConnected ? fbRoles : localState.roles;
+  const members = isFirebaseConnected ? fbMembers : localState.members;
+  const memberEmails = isFirebaseConnected ? fbMemberEmails : localState.memberEmails;
+  const invitations = isFirebaseConnected ? fbInvitations : localState.invitations;
+  const tasks = isFirebaseConnected ? fbTasks : localState.tasks;
+  const globalMessages = isFirebaseConnected ? fbGlobalMessages : localState.globalMessages;
+  const customMedals = isFirebaseConnected ? fbCustomMedals : localState.customMedals;
+  const awards = isFirebaseConnected ? fbAwards : localState.awards;
+  const isAdmin = isFirebaseConnected ? fbIsAdmin : true;
+
+  // Active member profile (Lic. Dhylana Céspedes in Direct Edit Mode, or signed-in Google user)
+  const activeProfile: MemberProfile = useMemo(() => {
+    if (isFirebaseConnected && fbMyProfile) return fbMyProfile;
+    const localDhylana =
+      localState.members.find((m) => m.id === 'lic_dhylana_cespedes') || localState.members[0];
+    if (localDhylana) return localDhylana;
+    return {
+      id: 'lic_dhylana_cespedes',
+      workspaceId: WORKSPACE_ID,
+      uid: 'lic_dhylana_cespedes',
+      displayName: GENERAL_COORDINATOR_NAME,
+      photoURL: DHYLANA_PROVISIONAL_AVATAR_URL,
+      roleId: 'directora_secundaria',
+      roleName: 'Directora Secundaria',
+      rank: 'Coordinación General',
+      handle: '@Dhylana',
+      isAdmin: true,
+      status: 'active',
+      themePreset: 'lavanda',
+      floralIntensity: 'medium',
+      bubbleColor: 'sage',
+      email: GENERAL_COORDINATOR_EMAIL,
+    };
+  }, [isFirebaseConnected, fbMyProfile, localState.members]);
+
+  // Strictly ONLY the Director (Lic. Dhylana Céspedes) can edit or delete threads ("Hilos")
+  const isDirector = useMemo(() => {
+    const emailLower = (user?.email || activeProfile.email || '').trim().toLowerCase();
+    return (
+      activeProfile.id === 'lic_dhylana_cespedes' ||
+      activeProfile.roleId === 'directora_secundaria' ||
+      emailLower === GENERAL_COORDINATOR_EMAIL
+    );
+  }, [activeProfile.id, activeProfile.roleId, activeProfile.email, user?.email]);
+
+  // Apply personal theme preset dynamically
+  useEffect(() => {
+    applyThemePreset(activeProfile.themePreset);
+  }, [activeProfile.themePreset]);
 
   const membersById = useMemo(() => {
     const map: Record<string, MemberProfile> = {};
@@ -453,28 +662,48 @@ export default function App() {
       map[m.uid] = m;
       map[m.id] = m;
     });
-    if (myProfile) {
-      map[myProfile.uid] = myProfile;
-    }
+    map[activeProfile.uid] = activeProfile;
     return map;
-  }, [members, myProfile]);
+  }, [members, activeProfile]);
 
-  const activeTask = useMemo(
-    () => tasks.find((t) => t.id === activeTaskId) ?? null,
-    [tasks, activeTaskId]
+  const filteredTasks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return tasks;
+    return tasks.filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        t.subtitle.toLowerCase().includes(q) ||
+        t.department.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q)
+    );
+  }, [tasks, searchQuery]);
+
+  const selectedTask = useMemo(
+    () => tasks.find((t) => t.id === selectedTaskId) ?? null,
+    [tasks, selectedTaskId]
   );
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filterTask = (task: TaskItem) => {
-    if (!normalizedQuery) return true;
-    return (
-      task.title.toLowerCase().includes(normalizedQuery) ||
-      task.subtitle.toLowerCase().includes(normalizedQuery) ||
-      task.description.toLowerCase().includes(normalizedQuery) ||
-      task.department.toLowerCase().includes(normalizedQuery)
-    );
-  };
+  const generalCoordinator = useMemo(
+    () =>
+      members.find((m) => m.id === 'lic_dhylana_cespedes') ||
+      members.find((m) => m.roleId === 'directora_secundaria') ||
+      activeProfile,
+    [members, activeProfile]
+  );
 
+  const pendingMembersCount = useMemo(
+    () => members.filter((m) => m.status === 'pending').length,
+    [members]
+  );
+
+  const myAwards = useMemo(
+    () => awards.filter((a) => a.recipientId === activeProfile.uid),
+    [awards, activeProfile.uid]
+  );
+
+  // ====================
+  // Actions (Dual-mode: Firestore when signed in, instant persistent Local in Direct Edit Mode)
+  // ====================
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
     setAuthError('');
@@ -482,27 +711,837 @@ export default function App() {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'No se pudo completar el inicio de sesión.';
+        err instanceof Error ? err.message : 'No se pudo completar el inicio de sesión con Google.';
       setAuthError(msg);
+      showToast(msg);
     } finally {
       setSigningIn(false);
     }
   };
 
   const handleSignOut = async () => {
+    clearCachedCalendarSession();
+    setGoogleConnected(false);
+    setGoogleEmail(null);
+    setGoogleEvents([]);
+    setDirectorUnlocked(false);
     setProfileOpen(false);
+    setTeamRolesOpen(false);
+    setChatOpen(false);
+    setMedalsOpen(false);
+    setSelectedTaskId(null);
     await signOut(auth);
+    showToast('Sesión cerrada. Volviste al modo de edición directa.');
   };
 
-  // Show Auth / Loading / Pending Approval screens when needed
-  if (!authReady || bootstrapping) {
-    return <AuthGateScreen mode="loading" />;
-  }
+  // ====================
+  // Google Calendar Sync & Agenda Actions
+  // ====================
+  const loadGoogleMonthEvents = useCallback(
+    async (year: number, monthIndex: number, explicitToken?: string) => {
+      const token = explicitToken || getCachedCalendarToken();
+      if (!token) return;
+      setGoogleSyncing(true);
+      setGoogleError(null);
+      try {
+        const fetched = await fetchGoogleCalendarMonthEvents(year, monthIndex, token);
+        setGoogleEvents(fetched);
+        setGoogleConnected(true);
+        setGoogleEmail(getCachedCalendarEmail());
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'No se pudo sincronizar con Google Calendar.';
+        setGoogleError(message);
+        if (!getCachedCalendarToken()) {
+          setGoogleConnected(false);
+          setGoogleEmail(null);
+        }
+      } finally {
+        setGoogleSyncing(false);
+      }
+    },
+    []
+  );
 
-  if (!user) {
+  const handleSyncGoogleCalendar = async () => {
+    setGoogleSyncing(true);
+    setGoogleError(null);
+    try {
+      let token = getCachedCalendarToken();
+      if (!token) {
+        const res = await connectGoogleCalendar();
+        token = res.accessToken;
+        setGoogleEmail(res.email);
+      }
+      await loadGoogleMonthEvents(calYear, calMonth, token);
+      showToast('Google Calendar sincronizado correctamente.');
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo completar la conexión con Google Calendar.';
+      setGoogleError(msg);
+      showToast(msg);
+    } finally {
+      setGoogleSyncing(false);
+    }
+  };
+
+  const handleDisconnectGoogleCalendar = () => {
+    clearCachedCalendarSession();
+    setGoogleConnected(false);
+    setGoogleEmail(null);
+    setGoogleEvents([]);
+    setGoogleError(null);
+    showToast('Google Calendar desconectado.');
+  };
+
+  const handleChangeCalendarMonth = (nextYear: number, nextMonth: number) => {
+    setCalYear(nextYear);
+    setCalMonth(nextMonth);
+    if (getCachedCalendarToken()) {
+      void loadGoogleMonthEvents(nextYear, nextMonth);
+    }
+  };
+
+  const handleAddLocalCalendarEvent = (payload: {
+    title: string;
+    date: string;
+    startTime: string;
+    description: string;
+  }) => {
+    const newEv: CalendarEventItem = {
+      id: `ev_${Date.now().toString(36)}`,
+      title: payload.title,
+      date: payload.date,
+      startTime: payload.startTime,
+      description: payload.description,
+      source: 'local',
+    };
+    updateLocal((prev) => ({
+      ...prev,
+      calendarEvents: [...prev.calendarEvents, newEv],
+    }));
+    showToast('Evento agregado a la Agenda del Día.');
+  };
+
+  const handleConfirmGoogleExport = async () => {
+    if (!pendingGoogleExport) return;
+    setExportingGoogle(true);
+    try {
+      let token = getCachedCalendarToken();
+      if (!token) {
+        const res = await connectGoogleCalendar();
+        token = res.accessToken;
+        setGoogleConnected(true);
+        setGoogleEmail(res.email);
+      }
+      const created = await createGoogleCalendarEvent(pendingGoogleExport, token);
+      setGoogleEvents((prev) => [...prev, created]);
+      setPendingGoogleExport(null);
+      showToast('Evento creado en tu Google Calendar.');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'No se pudo exportar a Google Calendar.';
+      setGoogleError(msg);
+      showToast(msg);
+    } finally {
+      setExportingGoogle(false);
+    }
+  };
+
+  // ====================
+  // Director PIN & Thread Moderation Actions
+  // ====================
+  const handleRequestDirectorUnlock = useCallback(
+    (actionDescription: string, onSuccess: () => void) => {
+      if (!isDirector) {
+        showToast('Solo la Directora (Lic. Dhylana Céspedes) puede editar o borrar hilos.');
+        return;
+      }
+      setPinModalState({
+        open: true,
+        actionDescription,
+        onSuccess,
+      });
+    },
+    [isDirector, showToast]
+  );
+
+  const handleUpdateDirectorPin = async (newPin: string) => {
+    if (!isDirector) return;
+    if (isFirebaseConnected && user) {
+      await updateDirectorPinInFirestore(newPin, user.uid);
+    } else {
+      updateLocal((prev) => ({ ...prev, directorPin: newPin }));
+    }
+    setDirectorUnlocked(true);
+    showToast('Código personal de Directora actualizado.');
+  };
+
+  const handleEditTaskMessage = async (taskId: string, messageId: string, newText: string) => {
+    if (!isDirector) return;
+    if (isFirebaseConnected) {
+      await editTaskThreadMessageInFirestore(taskId, messageId, newText);
+      showToast('Mensaje del hilo editado.');
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      taskMessages: {
+        ...prev.taskMessages,
+        [taskId]: (prev.taskMessages[taskId] || []).map((m) =>
+          m.id === messageId ? { ...m, text: newText, edited: true } : m
+        ),
+      },
+    }));
+    showToast('Mensaje del hilo editado.');
+  };
+
+  const handleDeleteTaskMessage = async (taskId: string, messageId: string) => {
+    if (!isDirector) return;
+    if (isFirebaseConnected) {
+      await deleteTaskThreadMessageInFirestore(taskId, messageId);
+      showToast('Mensaje eliminado del hilo.');
+      return;
+    }
+    updateLocal((prev) => {
+      const nextList = (prev.taskMessages[taskId] || []).filter((m) => m.id !== messageId);
+      return {
+        ...prev,
+        taskMessages: { ...prev.taskMessages, [taskId]: nextList },
+        tasks: prev.tasks.map((t) =>
+          t.id === taskId ? { ...t, commentCount: nextList.length } : t
+        ),
+      };
+    });
+    showToast('Mensaje eliminado del hilo.');
+  };
+
+  const handleClearTaskThread = async (taskId: string) => {
+    if (!isDirector) return;
+    if (isFirebaseConnected) {
+      await clearTaskThreadInFirestore(taskId);
+      showToast('Hilo eliminado por Dirección.');
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      taskMessages: { ...prev.taskMessages, [taskId]: [] },
+      tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, commentCount: 0 } : t)),
+    }));
+    showToast('Hilo eliminado por Dirección.');
+  };
+
+  const handleEditGlobalMessage = async (messageId: string, newText: string) => {
+    if (!isDirector) return;
+    if (isFirebaseConnected) {
+      await editGlobalChatMessageInFirestore(messageId, newText);
+      showToast('Mensaje editado en el canal.');
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      globalMessages: prev.globalMessages.map((m) =>
+        m.id === messageId ? { ...m, text: newText, edited: true } : m
+      ),
+    }));
+    showToast('Mensaje editado en el canal.');
+  };
+
+  const handleDeleteGlobalMessage = async (messageId: string) => {
+    if (!isDirector) return;
+    if (isFirebaseConnected) {
+      await deleteGlobalChatMessageInFirestore(messageId);
+      showToast('Mensaje eliminado del canal.');
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      globalMessages: prev.globalMessages.filter((m) => m.id !== messageId),
+    }));
+    showToast('Mensaje eliminado del canal.');
+  };
+
+  const handleClearGlobalChat = async () => {
+    if (!isDirector) return;
+    if (isFirebaseConnected) {
+      await clearGlobalChatInFirestore();
+      showToast('Hilo del canal general limpiado.');
+      return;
+    }
+    updateLocal((prev) => ({ ...prev, globalMessages: [] }));
+    showToast('Hilo del canal general limpiado.');
+  };
+
+  const handleMoveTask = async (task: TaskItem, nextColumn: ColumnId) => {
+    if (task.column === nextColumn) return;
+    if (isFirebaseConnected) {
+      await updateTaskStage(task, nextColumn);
+      return;
+    }
+    const nextProgress =
+      nextColumn === 'resuelto'
+        ? 100
+        : nextColumn === 'validar'
+          ? Math.max(task.progress, 85)
+          : nextColumn === 'gestion'
+            ? Math.min(Math.max(task.progress, 50), 75)
+            : 25;
+    updateLocal((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === task.id ? { ...t, column: nextColumn, progress: nextProgress } : t
+      ),
+    }));
+  };
+
+  const handleToggleMilestone = async (task: TaskItem, milestoneId: string) => {
+    const updated = task.milestones.map((m) =>
+      m.id === milestoneId ? { ...m, done: !m.done } : m
+    );
+    if (isFirebaseConnected) {
+      await updateTaskMilestones(task.id, updated);
+      return;
+    }
+    const doneCount = updated.filter((m) => m.done).length;
+    const progress =
+      updated.length > 0 ? Math.max(15, Math.round((doneCount / updated.length) * 100)) : 25;
+    updateLocal((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === task.id ? { ...t, milestones: updated, progress } : t
+      ),
+    }));
+  };
+
+  const handleAddMilestone = async (task: TaskItem, label: string) => {
+    const updated = [...task.milestones, { id: `m_${Date.now()}`, label, done: false }];
+    if (isFirebaseConnected) {
+      await updateTaskMilestones(task.id, updated);
+      return;
+    }
+    const doneCount = updated.filter((m) => m.done).length;
+    const progress =
+      updated.length > 0 ? Math.max(15, Math.round((doneCount / updated.length) * 100)) : 25;
+    updateLocal((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === task.id ? { ...t, milestones: updated, progress } : t
+      ),
+    }));
+  };
+
+  const handleCreateTask = async (payload: {
+    title: string;
+    subtitle: string;
+    department: string;
+    description: string;
+    column: ColumnId;
+    icon: string;
+    assignees: string[];
+    imageUrl: string;
+    dueDate?: string;
+    dueTime?: string;
+  }) => {
+    if (isFirebaseConnected && user) {
+      await createTaskInFirestore({ ...payload, createdBy: user.uid });
+      return;
+    }
+    const defaultProgress =
+      payload.column === 'resuelto'
+        ? 100
+        : payload.column === 'validar'
+          ? 85
+          : payload.column === 'gestion'
+            ? 45
+            : 15;
+    const newTask: TaskItem = {
+      id: `t_${Date.now().toString(36)}`,
+      workspaceId: WORKSPACE_ID,
+      column: payload.column,
+      title: payload.title.trim(),
+      subtitle: payload.subtitle.trim() || 'Nueva gestión asignada',
+      department: payload.department.trim() || 'Dirección Secundaria',
+      icon: payload.icon,
+      progress: defaultProgress,
+      assignees: payload.assignees.length > 0 ? payload.assignees : [activeProfile.uid],
+      description:
+        payload.description.trim() || 'Tarea creada desde el tablero de coordinación orgánica.',
+      milestones: [
+        { id: `m_${Date.now()}_1`, label: 'Definir alcance y responsables', done: true },
+        { id: `m_${Date.now()}_2`, label: 'Revisar avances con Dirección', done: false },
+      ],
+      attachments: [],
+      imageUrl: payload.imageUrl.trim(),
+      commentCount: 0,
+      createdBy: activeProfile.uid,
+      dueDate: payload.dueDate || selectedDate,
+      dueTime: payload.dueTime || '10:00',
+    };
+    updateLocal((prev) => ({ ...prev, tasks: [newTask, ...prev.tasks] }));
+  };
+
+  const handleUpdateTaskAssignees = async (taskId: string, assignees: string[]) => {
+    if (isFirebaseConnected) {
+      await updateTaskAssignees(taskId, assignees);
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, assignees } : t)),
+    }));
+  };
+
+  const handleUpdateTaskCoverImage = async (taskId: string, imageUrl: string) => {
+    if (isFirebaseConnected) {
+      await updateTaskCoverImage(taskId, imageUrl);
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, imageUrl } : t)),
+    }));
+  };
+
+  const handleDeleteTask = async (taskId: string) => {
+    setSelectedTaskId(null);
+    if (isFirebaseConnected) {
+      await deleteTaskInFirestore(taskId);
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      tasks: prev.tasks.filter((t) => t.id !== taskId),
+    }));
+  };
+
+  const handleSendTaskMessage = async (payload: {
+    taskId: string;
+    text: string;
+    imageUrl?: string;
+    imageAlt?: string;
+    attachment?: string;
+  }) => {
+    if (isFirebaseConnected) {
+      await sendTaskThreadMessage({ ...payload, author: activeProfile });
+      return;
+    }
+    const newMsg = {
+      id: `tm_${Date.now().toString(36)}`,
+      workspaceId: WORKSPACE_ID,
+      taskId: payload.taskId,
+      authorId: activeProfile.uid,
+      authorName: activeProfile.displayName,
+      authorRole: activeProfile.roleName,
+      authorPhoto: activeProfile.photoURL,
+      text: payload.text.trim(),
+      imageUrl: (payload.imageUrl || '').trim(),
+      imageAlt: (payload.imageAlt || '').trim(),
+      attachment: (payload.attachment || '').trim(),
+      createdAtMs: Date.now(),
+    };
+    updateLocal((prev) => ({
+      ...prev,
+      taskMessages: {
+        ...prev.taskMessages,
+        [payload.taskId]: [...(prev.taskMessages[payload.taskId] || []), newMsg],
+      },
+      tasks: prev.tasks.map((t) =>
+        t.id === payload.taskId ? { ...t, commentCount: t.commentCount + 1 } : t
+      ),
+    }));
+  };
+
+  const handleSendGlobalMessage = async (payload: {
+    text: string;
+    imageUrl?: string;
+    imageAlt?: string;
+    medal?: MedalCatalogItem;
+    medalRecipientId?: string;
+    medalRecipientName?: string;
+    pinAsAnnouncement?: boolean;
+  }) => {
+    // If a medal + specific recipient were chosen inside Global Chat, also record it as an official award!
+    if (payload.medal && payload.medalRecipientId && payload.medalRecipientName) {
+      await handleGrantMedal({
+        recipientId: payload.medalRecipientId,
+        recipientName: payload.medalRecipientName,
+        medal: payload.medal,
+        reason: payload.text,
+        postToGlobalChat: true,
+      });
+      return;
+    }
+
+    if (isFirebaseConnected) {
+      await sendGlobalChatMessage({
+        author: activeProfile,
+        text: payload.text,
+        imageUrl: payload.imageUrl,
+        imageAlt: payload.imageAlt,
+        medalId: payload.medal?.id,
+        medalName: payload.medal?.name,
+        medalKind: payload.medal?.kind,
+        medalImageUrl: payload.medal?.imageUrl,
+        medalIcon: payload.medal?.icon,
+        medalAccent: payload.medal?.accentColor,
+        medalRecipientName: payload.medalRecipientName,
+        pinAsAnnouncement: payload.pinAsAnnouncement,
+      });
+      return;
+    }
+
+    const msg: GlobalMessageItem = {
+      id: `gm_${Date.now().toString(36)}`,
+      workspaceId: WORKSPACE_ID,
+      authorId: activeProfile.uid,
+      authorName: activeProfile.displayName,
+      authorRole: activeProfile.roleName,
+      authorPhoto: activeProfile.photoURL,
+      text: payload.text.trim(),
+      imageUrl: (payload.imageUrl || '').trim(),
+      imageAlt: (payload.imageAlt || '').trim(),
+      medalId: payload.medal?.id,
+      medalName: payload.medal?.name,
+      medalKind: payload.medal?.kind,
+      medalImageUrl: payload.medal?.imageUrl,
+      medalIcon: payload.medal?.icon,
+      medalAccent: payload.medal?.accentColor,
+      medalRecipientName: payload.medalRecipientName,
+      type: activeProfile.isAdmin ? 'sage' : 'lilac',
+      createdAtMs: Date.now(),
+    };
+
+    updateLocal((prev) => ({
+      ...prev,
+      globalMessages: [...prev.globalMessages, msg],
+      pinnedAnnouncement:
+        payload.pinAsAnnouncement && payload.text.trim()
+          ? payload.text.trim()
+          : prev.pinnedAnnouncement,
+    }));
+  };
+
+  const handleUpdatePinned = async (text: string) => {
+    if (isFirebaseConnected && user) {
+      await updatePinnedAnnouncement(text, user.uid);
+      return;
+    }
+    updateLocal((prev) => ({ ...prev, pinnedAnnouncement: text.trim() }));
+  };
+
+  const handleGrantMedal = async (payload: {
+    recipientId: string;
+    recipientName: string;
+    medal: MedalCatalogItem;
+    reason: string;
+    postToGlobalChat: boolean;
+  }) => {
+    if (isFirebaseConnected) {
+      await grantMedalAwardInFirestore({
+        recipientId: payload.recipientId,
+        recipientName: payload.recipientName,
+        medalId: payload.medal.id,
+        medalName: payload.medal.name,
+        medalKind: payload.medal.kind,
+        medalImageUrl: payload.medal.imageUrl || '',
+        medalIcon: payload.medal.icon || '',
+        medalAccent: payload.medal.accentColor || '#E8B84B',
+        reason: payload.reason,
+        awardedBy: activeProfile,
+        postToGlobalChat: payload.postToGlobalChat,
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const newAward: MedalAwardItem = {
+      id: `aw_${now.toString(36)}`,
+      workspaceId: WORKSPACE_ID,
+      recipientId: payload.recipientId,
+      recipientName: payload.recipientName,
+      medalId: payload.medal.id,
+      medalName: payload.medal.name,
+      medalKind: payload.medal.kind,
+      medalImageUrl: payload.medal.imageUrl || '',
+      medalIcon: payload.medal.icon || '',
+      medalAccent: payload.medal.accentColor || '#E8B84B',
+      reason: payload.reason,
+      awardedById: activeProfile.uid,
+      awardedByName: activeProfile.displayName,
+      createdAtMs: now,
+    };
+
+    updateLocal((prev) => {
+      const nextGlobal = payload.postToGlobalChat
+        ? [
+            ...prev.globalMessages,
+            {
+              id: `gm_${now.toString(36)}`,
+              workspaceId: WORKSPACE_ID,
+              authorId: activeProfile.uid,
+              authorName: activeProfile.displayName,
+              authorRole: activeProfile.roleName,
+              authorPhoto: activeProfile.photoURL,
+              text: payload.reason,
+              imageUrl: '',
+              imageAlt: '',
+              medalId: payload.medal.id,
+              medalName: payload.medal.name,
+              medalKind: payload.medal.kind,
+              medalImageUrl: payload.medal.imageUrl || '',
+              medalIcon: payload.medal.icon || '',
+              medalAccent: payload.medal.accentColor || '#E8B84B',
+              medalRecipientName: payload.recipientName,
+              type: 'sage' as const,
+              createdAtMs: now,
+            },
+          ]
+        : prev.globalMessages;
+      return {
+        ...prev,
+        awards: [newAward, ...prev.awards],
+        globalMessages: nextGlobal,
+      };
+    });
+  };
+
+  const handleCreateCustomMedal = async (payload: {
+    name: string;
+    subtitle: string;
+    imageUrl: string;
+  }) => {
+    if (isFirebaseConnected && user) {
+      await createCustomMedalInFirestore({ ...payload, createdBy: user.uid });
+      return;
+    }
+    const newMedal: MedalCatalogItem = {
+      id: `medal_${Date.now().toString(36)}`,
+      workspaceId: WORKSPACE_ID,
+      name: payload.name,
+      subtitle: payload.subtitle,
+      kind: 'ai_medal',
+      imageUrl: payload.imageUrl,
+      isCustom: true,
+      createdBy: activeProfile.uid,
+    };
+    updateLocal((prev) => ({ ...prev, customMedals: [...prev.customMedals, newMedal] }));
+  };
+
+  const handleAddManualMember = async (payload: {
+    email: string;
+    displayName: string;
+    roleId: string;
+    roleName: string;
+    rank: string;
+    isAdmin: boolean;
+    photoURL?: string;
+  }) => {
+    if (isFirebaseConnected && user) {
+      await addManualMemberInFirestore({ ...payload, createdBy: user.uid });
+      return;
+    }
+    const memberId = `mem_${Date.now().toString(36)}`;
+    const newMember: MemberProfile = {
+      id: memberId,
+      workspaceId: WORKSPACE_ID,
+      uid: memberId,
+      displayName: payload.displayName,
+      photoURL: payload.photoURL || '',
+      roleId: payload.roleId,
+      roleName: payload.roleName,
+      rank: payload.rank,
+      handle: buildHandle(payload.displayName),
+      isAdmin: payload.isAdmin,
+      status: 'active',
+      themePreset: 'lavanda',
+      floralIntensity: 'medium',
+      bubbleColor: 'lilac',
+      email: payload.email,
+    };
+    const inv: InvitationItem = {
+      id: payload.email,
+      workspaceId: WORKSPACE_ID,
+      email: payload.email,
+      displayName: payload.displayName,
+      roleId: payload.roleId,
+      roleName: payload.roleName,
+      rank: payload.rank,
+      isAdmin: payload.isAdmin,
+      createdBy: activeProfile.uid,
+    };
+    updateLocal((prev) => ({
+      ...prev,
+      members: [...prev.members, newMember],
+      memberEmails: { ...prev.memberEmails, [memberId]: payload.email },
+      invitations: [...prev.invitations.filter((i) => i.email !== payload.email), inv],
+    }));
+  };
+
+  const handleAssignMember = async (payload: {
+    memberId: string;
+    roleId: string;
+    roleName: string;
+    rank: string;
+    isAdmin: boolean;
+    status: 'active' | 'pending';
+    memberEmail?: string;
+    displayName?: string;
+  }) => {
+    if (isFirebaseConnected && user) {
+      await assignMemberRoleAndRank({ ...payload, grantedBy: user.uid });
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === payload.memberId
+          ? {
+              ...m,
+              roleId: payload.roleId,
+              roleName: payload.roleName,
+              rank: payload.rank,
+              isAdmin: payload.isAdmin,
+              status: payload.status,
+            }
+          : m
+      ),
+    }));
+  };
+
+  const handleUpdateMemberPhoto = async (memberId: string, photoURL: string) => {
+    if (isFirebaseConnected) {
+      await updateMemberPhotoAsAdmin(memberId, photoURL);
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      members: prev.members.map((m) => (m.id === memberId ? { ...m, photoURL } : m)),
+    }));
+  };
+
+  const handleDeleteMember = async (memberId: string) => {
+    if (isFirebaseConnected) {
+      try {
+        await deleteDoc(doc(db, 'members', memberId));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `members/${memberId}`);
+      }
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      members: prev.members.filter((m) => m.id !== memberId),
+    }));
+  };
+
+  const handleDeleteInvitation = async (email: string, removeAdminEmail: boolean) => {
+    if (isFirebaseConnected) {
+      await deleteInvitation(email, removeAdminEmail);
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      invitations: prev.invitations.filter((i) => i.email !== email),
+    }));
+  };
+
+  const handleCreateRole = async (payload: {
+    name: string;
+    rank: string;
+    level: number;
+    color: RoleColor;
+    icon: string;
+    description: string;
+  }) => {
+    if (isFirebaseConnected && user) {
+      await createCustomRole({ ...payload, createdBy: user.uid });
+      return;
+    }
+    const newRole: RoleItem = {
+      id: `rol_${Date.now().toString(36)}`,
+      workspaceId: WORKSPACE_ID,
+      name: payload.name,
+      rank: payload.rank,
+      level: payload.level,
+      color: payload.color,
+      icon: payload.icon,
+      description: payload.description,
+      createdBy: activeProfile.uid,
+    };
+    updateLocal((prev) => ({
+      ...prev,
+      roles: [...prev.roles, newRole].sort((a, b) => a.level - b.level),
+    }));
+  };
+
+  const handleDeleteRole = async (roleId: string) => {
+    if (isFirebaseConnected) {
+      await deleteCustomRole(roleId);
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      roles: prev.roles.filter((r) => r.id !== roleId),
+    }));
+  };
+
+  const handleSaveOwnProfile = async (payload: {
+    displayName: string;
+    handle: string;
+    photoURL: string;
+    themePreset: ThemePresetId;
+    floralIntensity: FloralIntensity;
+    bubbleColor: BubbleColor;
+  }) => {
+    if (isFirebaseConnected && user) {
+      await updateOwnProfilePreferences(user.uid, payload);
+      return;
+    }
+    const cleanHandle = payload.handle.trim().startsWith('@')
+      ? payload.handle.trim()
+      : `@${payload.handle.trim()}`;
+    updateLocal((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.uid === activeProfile.uid
+          ? {
+              ...m,
+              displayName: payload.displayName,
+              handle: cleanHandle || '@Dhylana',
+              photoURL: payload.photoURL,
+              themePreset: payload.themePreset,
+              floralIntensity: payload.floralIntensity,
+              bubbleColor: payload.bubbleColor,
+            }
+          : m
+      ),
+    }));
+  };
+
+  // Drag & drop handlers
+  const handleDragStart = (e: DragEvent<HTMLElement>, taskId: string) => {
+    setDraggedTaskId(taskId);
+    e.dataTransfer.setData('text/plain', taskId);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDropOnColumn = async (e: DragEvent<HTMLElement>, colId: ColumnId) => {
+    e.preventDefault();
+    const id = e.dataTransfer.getData('text/plain') || draggedTaskId;
+    setDraggedTaskId(null);
+    setDragOverCol(null);
+    if (!id) return;
+    const found = tasks.find((t) => t.id === id);
+    if (found) await handleMoveTask(found, colId);
+  };
+
+  // Optional Login Gate (currently disabled per user request so direct editing opens immediately)
+  if (REQUIRE_LOGIN_GATE && !user) {
     return (
       <AuthGateScreen
-        mode="signin"
+        mode={authReady ? 'signin' : 'loading'}
         authError={authError}
         signingIn={signingIn}
         onGoogleSignIn={handleGoogleSignIn}
@@ -510,576 +1549,739 @@ export default function App() {
     );
   }
 
-  if (!canAccessWorkspace || !myProfile) {
+  // If a real non-admin Google user signed in and is pending approval
+  if (user && authReady && !bootstrapping && !fbIsAdmin && fbMyProfile?.status === 'pending') {
     return (
       <>
         <AuthGateScreen
-          mode={myProfile ? 'pending' : 'loading'}
-          pendingProfile={myProfile}
+          mode="pending"
+          pendingProfile={fbMyProfile}
           pendingEmail={user.email ?? ''}
           onSignOut={handleSignOut}
-          onOpenProfile={myProfile ? () => setProfileOpen(true) : undefined}
+          onOpenProfile={() => setProfileOpen(true)}
         />
         <ProfileModal
           open={profileOpen}
-          profile={myProfile}
+          profile={fbMyProfile}
           email={user.email ?? ''}
+          isSignedIn={true}
+          myAwards={myAwards}
           onClose={() => setProfileOpen(false)}
-          onSave={async (payload) => {
-            await updateOwnProfilePreferences(user.uid, payload);
-          }}
+          onSave={handleSaveOwnProfile}
+          onSignInGoogle={handleGoogleSignIn}
           onSignOut={handleSignOut}
+          onOpenLightbox={(src, alt) => setLightboxImage({ src, alt: alt || 'Medalla' })}
         />
       </>
     );
   }
 
-  const pendingAccountsCount = members.filter((m) => m.status === 'pending').length;
-  const activeMembersCount = members.filter((m) => m.status === 'active').length;
-
-  const handleDragStart = (e: DragEvent<HTMLDivElement>, taskId: string) => {
-    setDraggedTaskId(taskId);
-    e.dataTransfer.setData('text/plain', taskId);
-    e.dataTransfer.effectAllowed = 'move';
-  };
-
-  const handleDropOnColumn = async (e: DragEvent<HTMLElement>, targetCol: ColumnId) => {
-    e.preventDefault();
-    const id = draggedTaskId || e.dataTransfer.getData('text/plain');
-    setDraggedTaskId(null);
-    setDragOverCol(null);
-    if (!id) return;
-    const task = tasks.find((t) => t.id === id);
-    if (!task || task.column === targetCol) return;
-    if (task.column === 'resuelto' && !isAdmin) return;
-    await updateTaskStage(task, targetCol);
-  };
+  const activeMobileColumnObj =
+    COLUMNS.find((c) => c.id === activeMobileCol) ?? COLUMNS[0];
+  const mobileColumnTasks = filteredTasks.filter((t) => t.column === activeMobileCol);
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden bg-surface text-on-surface flex flex-col">
-      {/* Lush Lavender Flowers framing all main edges */}
+      {/* Main-Edge Lavender Floral Backdrop */}
       <LavenderBackdrop
-        intensity={myProfile.floralIntensity}
-        themePreset={myProfile.themePreset}
+        intensity={activeProfile.floralIntensity}
+        themePreset={activeProfile.themePreset}
       />
 
-      {/* Top Navigation & Header */}
-      <header className="relative z-20 w-full px-4 md:px-7 pt-4 md:pt-6 pb-3 md:pb-4 flex flex-wrap items-center justify-between gap-3 md:gap-4 border-b border-outline-variant/60">
-        {/* Brand Title + Coordinator Subtitle + Watercolor Brushstroke */}
-        <div className="flex flex-col gap-0.5">
-          <h1 className="font-headline text-[26px] leading-[32px] md:text-[34px] md:leading-[40px] font-semibold tracking-[-0.25px] md:tracking-[-0.5px] text-on-surface text-balance">
-            Dirección Secundaria
-          </h1>
-          <svg
-            className="w-40 md:w-56 h-2.5 md:h-3 text-deep-purple opacity-90"
-            viewBox="0 0 240 14"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
-          >
-            <path
-              d="M3 8.5C44 4.2 108 2.8 164 6.2C196 8.1 219 7.4 237 4.8"
-              stroke="currentColor"
-              strokeWidth="4.5"
-              strokeLinecap="round"
-              opacity="0.85"
-            />
-            <path
-              d="M14 11.2C66 8.4 134 9.5 212 10.6"
-              stroke="#C3A6D4"
-              strokeWidth="2"
-              strokeLinecap="round"
-              opacity="0.55"
-            />
-          </svg>
-          <p className="font-body text-[11px] md:text-[12px] text-soft-lilac">
-            Coord. General: <span className="text-on-surface font-medium">{GENERAL_COORDINATOR_NAME}</span>
-          </p>
+      {/* Ambient Floating Notification Toast */}
+      {toast && (
+        <div className="fixed top-4 right-4 z-50 max-w-sm rounded-full bg-secondary-container text-on-secondary-container border border-sage-green/70 px-4 py-2 text-[12px] shadow-xl">
+          {toast}
         </div>
+      )}
 
-        {/* Right Action Bar */}
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Desktop Expandable Search Input */}
-          {searchOpen && (
-            <div className="hidden md:flex items-center bg-surface-container border border-outline-variant rounded-full px-4 py-1">
-              <input
-                type="search"
-                autoFocus
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filtrar tarjetas..."
-                aria-label="Filtrar tarjetas del tablero"
-                className="bg-transparent border-none focus:outline-none text-[12px] text-on-surface placeholder:text-soft-lilac/70 w-44 p-0"
+      {/* ==================== DESKTOP VIEW (>= lg) ==================== */}
+      <div className="relative z-10 hidden lg:flex flex-col min-h-screen w-full px-6 xl:px-8 py-6">
+        <header className="w-full max-w-[1620px] mx-auto flex flex-col gap-3 mb-6">
+          <div className="flex items-center justify-between gap-4">
+            {/* Title + Brushstroke + Coordinator */}
+            <div className="flex flex-col shrink-0">
+              <h1 className="font-headline text-[32px] xl:text-[36px] leading-[40px] font-semibold tracking-tight text-on-surface">
+                Dirección Secundaria
+              </h1>
+              <svg
+                className="w-56 h-3 -mt-0.5 text-deep-purple opacity-90"
+                viewBox="0 0 240 14"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              >
+                <path
+                  d="M3 8.5C44 4.2 108 2.8 164 6.2C196 8.1 219 7.4 237 4.8"
+                  stroke="currentColor"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                  opacity="0.85"
+                />
+                <path
+                  d="M14 11.2C66 8.4 134 9.5 212 10.6"
+                  stroke="#C3A6D4"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  opacity="0.55"
+                />
+              </svg>
+              <div className="flex items-center gap-2 mt-1">
+                <Avatar
+                  name={generalCoordinator.displayName}
+                  photoURL={generalCoordinator.photoURL}
+                  sizeClass="w-7 h-7"
+                  borderClass="border-2 border-sage-green"
+                />
+                <span className="font-body text-[12px] text-soft-lilac">
+                  Coord. General:{' '}
+                  <strong className="font-medium text-on-surface">
+                    {generalCoordinator.displayName}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            {/* Search & Action Controls */}
+            <div className="flex items-center gap-2 flex-wrap justify-end">
+              <div className="relative w-48 xl:w-56">
+                <span
+                  className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-[18px] text-soft-lilac pointer-events-none"
+                  aria-hidden="true"
+                >
+                  search
+                </span>
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar tareas..."
+                  aria-label="Buscar tareas"
+                  className="w-full rounded-full bg-surface-container/90 border border-outline-variant pl-10 pr-4 py-2 text-[13px] text-on-surface placeholder:text-soft-lilac/65 focus:border-sage-green focus:outline-none transition-colors"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setAgendaDesktopOpen((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border font-label text-[13px] font-medium transition-colors whitespace-nowrap ${
+                  agendaDesktopOpen
+                    ? 'bg-secondary text-on-secondary border-sage-green'
+                    : 'bg-surface-container/92 text-on-surface-container border-outline-variant hover:border-sage-green'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  calendar_month
+                </span>
+                <span>Agenda</span>
+              </button>
+
+              <PWAInstallButton />
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setNewTaskOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-primary text-on-primary font-label text-[13px] font-medium hover:bg-deep-purple transition-colors shadow-sm whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    add_circle
+                  </span>
+                  <span>Nueva Tarea</span>
+                </button>
+              )}
+
+              {/* AI Medals & Recognitions Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setMedalsInitialRecipient(null);
+                  setMedalsOpen(true);
+                }}
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-container/92 text-on-surface-container border border-outline-variant hover:border-[#E8B84B] font-label text-[13px] font-medium transition-colors whitespace-nowrap"
+              >
+                <img
+                  src="/assets/medals/medalla_colaboracion.png"
+                  alt=""
+                  className="w-6 h-6 object-contain bg-transparent drop-shadow-[0_2px_4px_rgba(0,0,0,0.4)]"
+                />
+                <span>Medallas</span>
+              </button>
+
+              {/* Team & Roles */}
+              <button
+                type="button"
+                onClick={() => setTeamRolesOpen(true)}
+                className="relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-surface-container/92 text-on-surface-container border border-outline-variant hover:border-sage-green font-label text-[13px] font-medium transition-colors whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[18px] text-sage-green">
+                  admin_panel_settings
+                </span>
+                <span>Equipo y Roles</span>
+                {isAdmin && pendingMembersCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-primary-soft text-on-primary-soft text-[10px] font-mono font-bold">
+                    {pendingMembersCount}
+                  </span>
+                )}
+              </button>
+
+              {/* Global Chat Button with SERIMUS UT METAMUS Crest */}
+              <button
+                type="button"
+                onClick={() => setChatOpen(true)}
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary-soft text-on-primary-soft hover:bg-sage-green hover:text-on-secondary font-label text-[13px] font-medium transition-colors whitespace-nowrap"
+              >
+                <img
+                  src={CHAT_EMBLEM_URL}
+                  alt=""
+                  className="w-6 h-6 rounded-full object-cover border border-black/20"
+                />
+                <span>Chat General</span>
+                <span className="font-mono text-[11px] opacity-80">({globalMessages.length})</span>
+              </button>
+
+              {/* Mi Perfil */}
+              <button
+                type="button"
+                onClick={() => setProfileOpen(true)}
+                title="Abrir Mi Perfil y preferencias"
+                className="inline-flex items-center gap-2 pl-1.5 pr-3.5 py-1 rounded-full bg-surface-container/92 border border-outline-variant hover:border-sage-green transition-colors whitespace-nowrap"
+              >
+                <Avatar
+                  name={activeProfile.displayName}
+                  photoURL={activeProfile.photoURL}
+                  sizeClass="w-8 h-8"
+                  borderClass="border border-sage-green"
+                />
+                <span className="font-label text-[12px] font-medium text-on-surface">
+                  Mi Perfil
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setHelpOpen(true)}
+                aria-label="Guía del tablero"
+                title="Guía del tablero"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container/90 text-soft-lilac border border-outline-variant hover:text-on-surface transition-colors"
+              >
+                <span className="material-symbols-outlined text-[19px]">help</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* 3-Zone Workspace: Left Agenda Mensual + Center 4-Column Kanban (+ Right Expandable Chat Drawer) */}
+        <div className="w-full max-w-[1620px] mx-auto flex-1 flex items-start gap-6">
+          {agendaDesktopOpen && (
+            <div className="w-[292px] xl:w-[310px] shrink-0 sticky top-6">
+              <AgendaSidebar
+                selectedDate={selectedDate}
+                viewYear={calYear}
+                viewMonth={calMonth}
+                tasks={tasks}
+                localEvents={localState.calendarEvents}
+                googleEvents={googleEvents}
+                googleConnected={googleConnected}
+                googleEmail={googleEmail}
+                googleSyncing={googleSyncing}
+                googleError={googleError}
+                onSelectDate={setSelectedDate}
+                onChangeMonth={handleChangeCalendarMonth}
+                onSyncGoogleCalendar={handleSyncGoogleCalendar}
+                onDisconnectGoogleCalendar={handleDisconnectGoogleCalendar}
+                onOpenTask={(id) => setSelectedTaskId(id)}
+                onAddLocalEvent={handleAddLocalCalendarEvent}
+                onRequestGoogleExport={(payload) => setPendingGoogleExport(payload)}
               />
             </div>
           )}
 
-          {/* PWA Install Button (hidden if already installed) */}
-          <PWAInstallButton />
+          {/* Center 4-Column Kanban Board */}
+          <main className="flex-1 min-w-0 grid grid-cols-4 gap-4 items-start">
+            {COLUMNS.map((col) => {
+              const colTasks = filteredTasks.filter((t) => t.column === col.id);
+              const isOver = dragOverCol === col.id;
+              return (
+                <section
+                  key={col.id}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverCol(col.id);
+                  }}
+                  onDragLeave={() => setDragOverCol((curr) => (curr === col.id ? null : curr))}
+                  onDrop={(e) => handleDropOnColumn(e, col.id)}
+                  className={`flex flex-col gap-4 rounded-[26px] p-2 -m-2 transition-colors duration-150 ${
+                    isOver ? 'bg-surface-container/65 ring-2 ring-sage-green/70' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 px-4 py-3 rounded-full bg-column-header text-on-column-header shadow-sm">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="material-symbols-outlined text-[18px] shrink-0">
+                        {col.icon}
+                      </span>
+                      <h2 className="font-title text-[13px] xl:text-[14px] leading-[20px] font-medium truncate">
+                        {col.title}
+                      </h2>
+                    </div>
+                    <span className="font-mono text-[12px] tabular-nums opacity-85">
+                      {colTasks.length}
+                    </span>
+                  </div>
 
-          {/* Search Icon Button */}
-          <button
-            type="button"
-            onClick={() => setSearchOpen((v) => !v)}
-            aria-label="Buscar en el tablero"
-            aria-expanded={searchOpen}
-            className={`inline-flex items-center justify-center w-9 h-9 md:w-10 md:h-10 rounded-full border transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green ${
-              searchOpen
-                ? 'bg-surface-container-high text-sage-green border-sage-green'
-                : 'bg-surface-container text-soft-lilac border-outline-variant hover:bg-surface-container-high hover:text-on-surface'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[19px] md:text-[20px]" aria-hidden="true">
+                  <div className="flex flex-col gap-4 min-h-[240px]">
+                    {colTasks.map((task) => (
+                      <PebbleCard
+                        key={task.id}
+                        task={task}
+                        membersById={membersById}
+                        onOpen={(id) => setSelectedTaskId(id)}
+                        onDragStart={handleDragStart}
+                      />
+                    ))}
+
+                    {colTasks.length === 0 && (
+                      <div className="rounded-[24px] border border-dashed border-outline-variant/75 bg-surface-container/45 px-4 py-8 text-center">
+                        <p className="font-body text-[12px] text-soft-lilac">
+                          Sin tareas en esta etapa
+                        </p>
+                        <p className="font-body text-[11px] text-outline mt-1">
+                          Arrastra una tarjeta aquí
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              );
+            })}
+          </main>
+        </div>
+      </div>
+
+      {/* ==================== MOBILE / TABLET VIEW (< lg) ==================== */}
+      <div className="relative z-10 flex lg:hidden flex-col min-h-screen w-full pb-24">
+        <header className="sticky top-0 z-20 px-4 pt-4 pb-3 bg-surface/92 backdrop-blur-md border-b border-outline-variant flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 flex items-center gap-2.5">
+              <Avatar
+                name={generalCoordinator.displayName}
+                photoURL={generalCoordinator.photoURL}
+                sizeClass="w-9 h-9"
+                borderClass="border-2 border-sage-green"
+              />
+              <div className="min-w-0">
+                <h1 className="font-headline text-[19px] leading-[23px] font-semibold text-on-surface truncate">
+                  Dirección Secundaria
+                </h1>
+                <p className="font-body text-[11px] text-soft-lilac truncate">
+                  {generalCoordinator.displayName}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setAgendaMobileOpen(true)}
+                aria-label="Abrir Agenda Mensual"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-sage-green border border-outline-variant"
+              >
+                <span className="material-symbols-outlined text-[19px]">calendar_month</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMedalsInitialRecipient(null);
+                  setMedalsOpen(true);
+                }}
+                aria-label="Medallas IA"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container border border-outline-variant"
+              >
+                <img
+                  src="/assets/medals/medalla_colaboracion.png"
+                  alt=""
+                  className="w-6 h-6 object-contain bg-transparent"
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTeamRolesOpen(true)}
+                aria-label="Equipo y Roles"
+                className="relative inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-sage-green border border-outline-variant"
+              >
+                <span className="material-symbols-outlined text-[19px]">admin_panel_settings</span>
+                {isAdmin && pendingMembersCount > 0 && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-primary-soft text-on-primary-soft text-[9px] font-mono font-bold flex items-center justify-center">
+                    {pendingMembersCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setChatOpen(true)}
+                aria-label="Abrir chat global"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full overflow-hidden border-2 border-[#C8AE6B]/80"
+              >
+                <img
+                  src={CHAT_EMBLEM_URL}
+                  alt="Canal de Coordinación"
+                  className="w-full h-full object-cover"
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setProfileOpen(true)}
+                aria-label="Mi Perfil"
+                className="rounded-full"
+              >
+                <Avatar
+                  name={activeProfile.displayName}
+                  photoURL={activeProfile.photoURL}
+                  sizeClass="w-9 h-9"
+                  borderClass="border-2 border-sage-green"
+                />
+              </button>
+            </div>
+          </div>
+
+          <div className="relative">
+            <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-[18px] text-soft-lilac pointer-events-none">
               search
             </span>
-          </button>
-
-          {/* Desktop Global Chat Header Trigger */}
-          <button
-            type="button"
-            onClick={() => setGlobalChatOpen(true)}
-            aria-label="Abrir Canal de Coordinación"
-            className="hidden md:inline-flex relative items-center justify-center w-10 h-10 rounded-full bg-surface-container text-soft-lilac border border-outline-variant transition-colors duration-150 hover:bg-surface-container-high hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green"
-          >
-            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-              forum
-            </span>
-          </button>
-
-          {/* Primary Action: Nueva Tarea (Admins / Coordinación General) */}
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setNewTaskModalState({ open: true, defaultColumn: 'pendientes' })}
-              className="hidden md:inline-flex items-center justify-center gap-2 h-10 px-4 rounded-full bg-primary-soft text-on-primary-soft font-label text-[14px] leading-[20px] font-medium transition-colors duration-150 hover:bg-sage-green hover:text-on-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green whitespace-nowrap shrink-0"
-            >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                add
-              </span>
-              <span>Nueva Tarea</span>
-            </button>
-          )}
-
-          {/* Team & Custom Roles Management Button */}
-          <button
-            type="button"
-            onClick={() => setTeamRolesOpen(true)}
-            aria-label={isAdmin ? 'Gestionar equipo, roles y rangos' : 'Ver equipo directivo'}
-            title={isAdmin ? 'Equipo, Roles y Rangos' : 'Equipo Directivo'}
-            className="relative inline-flex items-center justify-center gap-1.5 h-9 md:h-10 px-3 rounded-full bg-surface-container text-soft-lilac border border-outline-variant transition-colors duration-150 hover:bg-surface-container-high hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green whitespace-nowrap"
-          >
-            <span className="material-symbols-outlined text-[19px] md:text-[20px]" aria-hidden="true">
-              {isAdmin ? 'manage_accounts' : 'groups'}
-            </span>
-            <span className="hidden lg:inline font-label text-[12px] font-medium">
-              {isAdmin ? 'Equipo y Roles' : 'Equipo'}
-            </span>
-            {isAdmin && pendingAccountsCount > 0 && (
-              <span className="ml-0.5 font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-secondary text-on-secondary font-medium tabular-nums">
-                {pendingAccountsCount}
-              </span>
-            )}
-          </button>
-
-          {/* Desktop Help Icon Button */}
-          <button
-            type="button"
-            onClick={() => setHelpOpen(true)}
-            aria-label="Ayuda del tablero"
-            className="hidden md:inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-container text-soft-lilac border border-outline-variant transition-colors duration-150 hover:bg-surface-container-high hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green"
-          >
-            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-              help
-            </span>
-          </button>
-
-          {/* Mi Perfil Trigger (Avatar + Label) */}
-          <button
-            type="button"
-            onClick={() => setProfileOpen(true)}
-            title={`Mi Perfil · ${myProfile.displayName} (${myProfile.roleName})`}
-            aria-label="Abrir Mi Perfil"
-            className="inline-flex items-center gap-2 pl-1 pr-1 sm:pr-3 py-1 rounded-full bg-surface-container/80 border border-outline-variant hover:border-sage-green transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-sage-green"
-          >
-            <Avatar
-              name={myProfile.displayName}
-              photoURL={myProfile.photoURL}
-              sizeClass="w-8 h-8 md:w-9 md:h-9"
-              borderClass="border-2 border-soft-lilac"
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar tareas..."
+              aria-label="Buscar tareas"
+              className="w-full rounded-full bg-surface-container border border-outline-variant pl-10 pr-4 py-2 text-[13px] text-on-surface placeholder:text-soft-lilac/65 focus:border-sage-green focus:outline-none"
             />
-            <span className="hidden sm:inline font-label text-[12px] font-medium text-on-surface whitespace-nowrap">
-              Mi Perfil
-            </span>
-          </button>
-        </div>
-      </header>
+          </div>
 
-      {/* Collapsible Mobile Search */}
-      {searchOpen && (
-        <div className="md:hidden relative z-20 px-4 pt-2">
-          <input
-            type="search"
-            autoFocus
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filtrar tareas..."
-            aria-label="Filtrar tareas"
-            className="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-1.5 text-[12px] text-on-surface placeholder:text-soft-lilac/70 focus:border-sage-green focus:outline-none"
-          />
-        </div>
-      )}
-
-      {/* MOBILE VIEW (< md): 2x2 Column Tabs + Single Column Cards + Floating Dock */}
-      <div className="md:hidden relative z-10 flex-1 flex flex-col">
-        <nav aria-label="Columnas del tablero" className="px-4 pt-4 pb-2">
-          <div className="grid grid-cols-2 gap-2">
+          <nav
+            aria-label="Columnas del tablero"
+            className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar"
+          >
             {COLUMNS.map((col) => {
-              const isActive = col.id === mobileActiveCol;
-              const count = tasks.filter((t) => t.column === col.id && filterTask(t)).length;
+              const count = filteredTasks.filter((t) => t.column === col.id).length;
+              const isActive = col.id === activeMobileCol;
               return (
                 <button
                   key={col.id}
                   type="button"
-                  onClick={() => setMobileActiveCol(col.id)}
-                  className={`flex items-center justify-between gap-1.5 px-4 py-2 rounded-full border transition-colors ${
+                  onClick={() => setActiveMobileCol(col.id)}
+                  className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full font-label text-[12px] font-medium whitespace-nowrap transition-colors ${
                     isActive
-                      ? 'bg-column-header text-on-column-header border-soft-lilac/40'
-                      : 'bg-surface-container/90 text-soft-lilac border-outline-variant'
+                      ? 'bg-column-header text-on-column-header'
+                      : 'bg-surface-container text-soft-lilac border border-outline-variant'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-1.5 min-w-0">
-                    <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
-                      {col.icon}
-                    </span>
-                    <span className="font-label text-[11px] leading-[16px] font-medium truncate">
-                      {col.mobileTitle}
-                    </span>
-                  </span>
-                  <span className="font-mono text-[11px] leading-[16px] tabular-nums shrink-0">
-                    {count}
-                  </span>
+                  <span>{col.mobileTitle}</span>
+                  <span className="font-mono text-[11px] opacity-80">{count}</span>
                 </button>
               );
             })}
-          </div>
-        </nav>
+          </nav>
+        </header>
 
-        <main className="flex-1 w-full px-4 pt-2 pb-24 flex flex-col gap-4">
-          <div className="flex flex-col gap-4">
-            {tasks
-              .filter((t) => t.column === mobileActiveCol && filterTask(t))
-              .map((task) => (
-                <PebbleCard
-                  key={task.id}
-                  task={task}
-                  membersById={membersById}
-                  onOpen={setActiveTaskId}
-                />
-              ))}
+        <main className="flex-1 px-4 pt-4 flex flex-col gap-4 max-w-2xl mx-auto w-full">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="font-title text-[15px] font-medium text-on-surface">
+              {activeMobileColumnObj.title}
+            </h2>
+            <span className="font-mono text-[12px] text-soft-lilac tabular-nums">
+              {mobileColumnTasks.length}{' '}
+              {mobileColumnTasks.length === 1 ? 'tarea' : 'tareas'}
+            </span>
           </div>
 
-          {tasks.filter((t) => t.column === mobileActiveCol && filterTask(t)).length === 0 && (
-            <div className="rounded-[24px] bg-surface-container/75 border border-outline-variant p-6 text-center text-[13px] text-soft-lilac">
-              No hay tarjetas visibles en esta columna.
+          {mobileColumnTasks.map((task) => (
+            <PebbleCard
+              key={task.id}
+              task={task}
+              membersById={membersById}
+              onOpen={(id) => setSelectedTaskId(id)}
+              onDragStart={handleDragStart}
+            />
+          ))}
+
+          {mobileColumnTasks.length === 0 && (
+            <div className="rounded-[24px] border border-dashed border-outline-variant bg-surface-container/60 px-4 py-10 text-center">
+              <p className="font-body text-[13px] text-soft-lilac">
+                No hay tareas en {activeMobileColumnObj.title}
+              </p>
             </div>
-          )}
-
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() =>
-                setNewTaskModalState({ open: true, defaultColumn: mobileActiveCol })
-              }
-              className="inline-flex items-center gap-1.5 py-1 text-soft-lilac hover:text-sage-green font-body text-[12px] self-start transition-colors"
-            >
-              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                local_florist
-              </span>
-              <span>+ Add another card</span>
-            </button>
           )}
         </main>
 
-        {/* Bottom Action Bar (Floating Pill Dock) */}
-        <div className="fixed bottom-4 inset-x-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
-          {isAdmin ? (
-            <button
-              type="button"
-              onClick={() =>
-                setNewTaskModalState({ open: true, defaultColumn: mobileActiveCol })
-              }
-              className="pointer-events-auto inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-full bg-primary-soft text-on-primary-soft shadow-lg font-label text-[14px] font-medium whitespace-nowrap"
-            >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                add
-              </span>
-              <span>Nueva Tarea</span>
-            </button>
-          ) : (
-            <div />
-          )}
-
+        {isAdmin && (
           <button
             type="button"
-            onClick={() => setGlobalChatOpen(true)}
-            aria-label="Abrir Canal de Coordinación"
-            className="pointer-events-auto inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-full bg-secondary text-on-secondary shadow-lg font-label text-[14px] font-medium whitespace-nowrap"
+            onClick={() => setNewTaskOpen(true)}
+            aria-label="Nueva tarea"
+            className="fixed bottom-6 right-5 z-30 inline-flex items-center gap-2 px-5 py-3 rounded-full bg-primary text-on-primary font-label text-[14px] font-medium shadow-xl hover:bg-deep-purple transition-colors"
           >
-            <span
-              className="material-symbols-outlined material-symbols-filled text-[20px]"
-              aria-hidden="true"
-            >
-              chat_bubble
-            </span>
-            <span>Coordinación</span>
+            <span className="material-symbols-outlined text-[22px]">add</span>
+            <span>Nueva Tarea</span>
           </button>
-        </div>
+        )}
       </div>
 
-      {/* DESKTOP VIEW (>= md): 4-Column Kanban Grid */}
-      <main className="hidden md:block relative z-10 flex-1 w-full px-7 py-6 pb-24">
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-6 items-start">
-          {COLUMNS.map((col) => {
-            const colTasks = tasks.filter((t) => t.column === col.id && filterTask(t));
-            const isDropTarget = dragOverCol === col.id;
-
-            return (
-              <section
-                key={col.id}
-                aria-label={col.title}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  if (dragOverCol !== col.id) setDragOverCol(col.id);
-                }}
-                onDragLeave={() => {
-                  if (dragOverCol === col.id) setDragOverCol(null);
-                }}
-                onDrop={(e) => handleDropOnColumn(e, col.id)}
-                className={`rounded-[24px] bg-surface-container/88 backdrop-blur-[2px] border p-4 flex flex-col gap-4 transition-colors duration-150 ${
-                  isDropTarget
-                    ? 'border-sage-green bg-surface-container-high/90'
-                    : 'border-outline-variant'
-                }`}
-              >
-                {/* Column Header Pill */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-column-header text-on-column-header">
-                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                      {col.icon}
-                    </span>
-                    <h2 className="font-label text-[14px] leading-[20px] font-medium whitespace-nowrap">
-                      {col.title}
-                    </h2>
-                  </div>
-                  <span className="font-mono text-[11px] leading-[16px] text-soft-lilac tabular-nums">
-                    {colTasks.length}
-                  </span>
-                </div>
-
-                {/* Cards Container */}
-                <div className="flex flex-col gap-4">
-                  {colTasks.map((task) => (
-                    <PebbleCard
-                      key={task.id}
-                      task={task}
-                      membersById={membersById}
-                      onOpen={setActiveTaskId}
-                      onDragStart={handleDragStart}
-                    />
-                  ))}
-
-                  {colTasks.length === 0 && (
-                    <div className="rounded-[18px] border border-dashed border-outline-variant px-4 py-6 text-center text-[12px] text-soft-lilac/80">
-                      {normalizedQuery
-                        ? 'Sin coincidencias en esta columna.'
-                        : 'Arrastra una tarjeta aquí.'}
-                    </div>
-                  )}
-                </div>
-
-                {/* "+ Add another card" Footer Link (Admins) */}
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => setNewTaskModalState({ open: true, defaultColumn: col.id })}
-                    className="inline-flex items-center gap-1.5 pt-1 text-soft-lilac hover:text-sage-green transition-colors duration-150 font-body text-[12px] leading-[18px] self-start"
-                  >
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      local_florist
-                    </span>
-                    <span>+ Add another card</span>
-                  </button>
-                )}
-              </section>
-            );
-          })}
-        </div>
-      </main>
-
-      {/* Desktop Floating Sage-Green Global Chat Button */}
-      <button
-        type="button"
-        onClick={() => setGlobalChatOpen(true)}
-        aria-label="Abrir chat global de coordinación"
-        className="hidden md:inline-flex fixed bottom-6 right-7 z-30 items-center gap-2 px-4 py-2 rounded-full bg-secondary text-on-secondary shadow-lg border border-pebble-card/40 transition-transform duration-150 ease-out hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-soft-lilac"
-      >
-        <span
-          className="material-symbols-outlined material-symbols-filled text-[22px]"
-          aria-hidden="true"
+      {/* ==================== MOBILE AGENDA DRAWER ==================== */}
+      {agendaMobileOpen && (
+        <div
+          className="fixed inset-0 z-40 lg:hidden bg-mauve-slate/65 backdrop-blur-[2px] flex justify-start"
+          onClick={() => setAgendaMobileOpen(false)}
         >
-          chat_bubble
-        </span>
-        <span className="font-label text-[14px] leading-[20px] font-medium">Coordinación</span>
-      </button>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[330px] h-full overflow-y-auto organic-scroll p-3 bg-surface/95 border-r border-outline-variant shadow-2xl"
+          >
+            <AgendaSidebar
+              selectedDate={selectedDate}
+              viewYear={calYear}
+              viewMonth={calMonth}
+              tasks={tasks}
+              localEvents={localState.calendarEvents}
+              googleEvents={googleEvents}
+              googleConnected={googleConnected}
+              googleEmail={googleEmail}
+              googleSyncing={googleSyncing}
+              googleError={googleError}
+              onSelectDate={setSelectedDate}
+              onChangeMonth={handleChangeCalendarMonth}
+              onSyncGoogleCalendar={handleSyncGoogleCalendar}
+              onDisconnectGoogleCalendar={handleDisconnectGoogleCalendar}
+              onOpenTask={(id) => {
+                setAgendaMobileOpen(false);
+                setSelectedTaskId(id);
+              }}
+              onAddLocalEvent={handleAddLocalCalendarEvent}
+              onRequestGoogleExport={(payload) => setPendingGoogleExport(payload)}
+              onCloseMobile={() => setAgendaMobileOpen(false)}
+            />
+          </div>
+        </div>
+      )}
 
-      {/* Real-Time Offline Status Indicator */}
-      <OfflineBanner />
+      {/* ==================== MODALS & DRAWERS ==================== */}
+      <TaskDetailModal
+        task={selectedTask}
+        currentMember={activeProfile}
+        isAdmin={isAdmin}
+        isDirector={isDirector}
+        directorUnlocked={directorUnlocked}
+        isFirebaseConnected={isFirebaseConnected}
+        localMessages={selectedTask ? localState.taskMessages[selectedTask.id] || [] : []}
+        members={members}
+        membersById={membersById}
+        onClose={() => setSelectedTaskId(null)}
+        onAdvanceStage={handleMoveTask}
+        onToggleMilestone={handleToggleMilestone}
+        onAddMilestone={handleAddMilestone}
+        onUpdateAssignees={handleUpdateTaskAssignees}
+        onUpdateCoverImage={handleUpdateTaskCoverImage}
+        onDeleteTask={handleDeleteTask}
+        onSendMessage={handleSendTaskMessage}
+        onRequestDirectorUnlock={handleRequestDirectorUnlock}
+        onLockDirectorMode={() => {
+          setDirectorUnlocked(false);
+          showToast('Modo de edición de hilos bloqueado.');
+        }}
+        onEditMessage={handleEditTaskMessage}
+        onDeleteMessage={handleDeleteTaskMessage}
+        onClearThread={handleClearTaskThread}
+        onOpenLightbox={(src, alt) => setLightboxImage({ src, alt: alt || 'Imagen' })}
+      />
 
-      {/* LEVEL 1: Real-Time Global Chat Slide-Over Drawer */}
       <GlobalChatDrawer
-        open={globalChatOpen}
+        open={chatOpen}
         messages={globalMessages}
         pinnedAnnouncement={pinnedAnnouncement}
-        currentMember={myProfile}
+        currentMember={activeProfile}
         isAdmin={isAdmin}
+        isDirector={isDirector}
+        directorUnlocked={directorUnlocked}
+        members={members}
         membersById={membersById}
-        activeMemberCount={Math.max(1, activeMembersCount)}
-        onClose={() => setGlobalChatOpen(false)}
-        onSendMessage={async (payload) => {
-          await sendGlobalChatMessage({
-            author: myProfile,
-            ...payload,
-          });
+        customMedals={customMedals}
+        activeMemberCount={Math.max(1, members.filter((m) => m.status === 'active').length)}
+        onClose={() => setChatOpen(false)}
+        onSendMessage={handleSendGlobalMessage}
+        onUpdatePinned={handleUpdatePinned}
+        onRequestDirectorUnlock={handleRequestDirectorUnlock}
+        onLockDirectorMode={() => {
+          setDirectorUnlocked(false);
+          showToast('Modo de edición de hilos bloqueado.');
         }}
-        onUpdatePinned={async (text) => {
-          await updatePinnedAnnouncement(text, myProfile.uid);
-        }}
-        onOpenLightbox={(src, alt) => setLightbox({ src, alt })}
+        onEditMessage={handleEditGlobalMessage}
+        onDeleteMessage={handleDeleteGlobalMessage}
+        onClearGlobalChat={handleClearGlobalChat}
+        onOpenLightbox={(src, alt) => setLightboxImage({ src, alt: alt || 'Imagen' })}
       />
 
-      {/* LEVEL 2: Real-Time Task Detail Modal */}
-      <TaskDetailModal
-        task={activeTask}
-        currentMember={myProfile}
+      <MedalsModal
+        open={medalsOpen}
         isAdmin={isAdmin}
-        members={members.filter((m) => m.status === 'active')}
-        membersById={membersById}
-        onClose={() => setActiveTaskId(null)}
-        onAdvanceStage={async (task, nextCol) => {
-          await updateTaskStage(task, nextCol);
-        }}
-        onToggleMilestone={async (task, milestoneId) => {
-          const updated = task.milestones.map((m) =>
-            m.id === milestoneId ? { ...m, done: !m.done } : m
-          );
-          await updateTaskMilestones(task.id, updated);
-        }}
-        onAddMilestone={async (task, label) => {
-          const updated = [
-            ...task.milestones,
-            { id: `m_${Date.now().toString(36)}`, label, done: false },
-          ];
-          await updateTaskMilestones(task.id, updated);
-        }}
-        onUpdateAssignees={async (taskId, assignees) => {
-          await updateTaskAssignees(taskId, assignees);
-        }}
-        onUpdateCoverImage={async (taskId, img) => {
-          await updateTaskCoverImage(taskId, img);
-        }}
-        onDeleteTask={async (taskId) => {
-          await deleteTaskInFirestore(taskId);
-        }}
-        onSendMessage={async (payload) => {
-          await sendTaskThreadMessage({
-            taskId: payload.taskId,
-            author: myProfile,
-            text: payload.text,
-            imageUrl: payload.imageUrl,
-            imageAlt: payload.imageAlt,
-            attachment: payload.attachment,
-          });
-        }}
-        onOpenLightbox={(src, alt) => setLightbox({ src, alt })}
+        members={members}
+        customMedals={customMedals}
+        awards={awards}
+        initialRecipientId={medalsInitialRecipient}
+        onClose={() => setMedalsOpen(false)}
+        onGrantMedal={handleGrantMedal}
+        onCreateCustomMedal={handleCreateCustomMedal}
+        onOpenLightbox={(src, alt) => setLightboxImage({ src, alt: alt || 'Medalla' })}
       />
 
-      {/* Create New Card Modal (Admins) */}
       <NewTaskModal
-        open={newTaskModalState.open}
-        defaultColumn={newTaskModalState.defaultColumn}
-        currentUserId={myProfile.uid}
-        members={members.filter((m) => m.status === 'active')}
+        open={newTaskOpen}
+        defaultColumn={activeMobileCol}
+        defaultDate={selectedDate}
+        currentUserId={activeProfile.uid}
+        members={members}
         roles={roles}
-        onClose={() => setNewTaskModalState((prev) => ({ ...prev, open: false }))}
-        onCreate={async (payload) => {
-          await createTaskInFirestore({
-            ...payload,
-            createdBy: myProfile.uid,
-          });
-          setMobileActiveCol(payload.column);
-        }}
+        onClose={() => setNewTaskOpen(false)}
+        onCreate={handleCreateTask}
       />
 
-      {/* Admin Team, Custom Roles & Ranks Modal */}
       <AdminTeamRolesModal
         open={teamRolesOpen}
         isAdmin={isAdmin}
-        currentUserId={myProfile.uid}
+        currentUserId={activeProfile.uid}
         members={members}
         memberEmails={memberEmails}
         roles={roles}
         invitations={invitations}
+        awards={awards}
         onClose={() => setTeamRolesOpen(false)}
-        onAssignMember={async (payload) => {
-          await assignMemberRoleAndRank({
-            ...payload,
-            grantedBy: myProfile.uid,
-          });
-        }}
-        onUpdateMemberPhoto={async (memberId, photoURL) => {
-          await updateMemberPhotoAsAdmin(memberId, photoURL);
-        }}
-        onInviteMember={async (payload) => {
-          await inviteOrPreassignMember({
-            ...payload,
-            createdBy: myProfile.uid,
-          });
-        }}
-        onDeleteInvitation={async (email, removeAdminEmail) => {
-          await deleteInvitation(email, removeAdminEmail);
-        }}
-        onCreateRole={async (payload) => {
-          await createCustomRole({
-            ...payload,
-            createdBy: myProfile.uid,
-          });
-        }}
-        onDeleteRole={async (roleId) => {
-          await deleteCustomRole(roleId);
+        onAssignMember={handleAssignMember}
+        onUpdateMemberPhoto={handleUpdateMemberPhoto}
+        onAddManualMember={handleAddManualMember}
+        onDeleteMember={handleDeleteMember}
+        onDeleteInvitation={handleDeleteInvitation}
+        onCreateRole={handleCreateRole}
+        onDeleteRole={handleDeleteRole}
+        onOpenGrantMedalForMember={(memberId) => {
+          setTeamRolesOpen(false);
+          setMedalsInitialRecipient(memberId);
+          setMedalsOpen(true);
         }}
       />
 
-      {/* Mi Perfil & Personal Preferences Modal */}
       <ProfileModal
         open={profileOpen}
-        profile={myProfile}
-        email={user.email ?? ''}
+        profile={activeProfile}
+        email={user?.email || activeProfile.email || GENERAL_COORDINATOR_EMAIL}
+        isSignedIn={Boolean(user)}
+        isDirector={isDirector}
+        currentDirectorPin={directorPin}
+        myAwards={myAwards}
         onClose={() => setProfileOpen(false)}
-        onSave={async (payload) => {
-          await updateOwnProfilePreferences(myProfile.uid, payload);
-        }}
+        onSave={handleSaveOwnProfile}
+        onUpdateDirectorPin={handleUpdateDirectorPin}
+        onSignInGoogle={handleGoogleSignIn}
         onSignOut={handleSignOut}
+        onOpenLightbox={(src, alt) => setLightboxImage({ src, alt: alt || 'Medalla' })}
       />
 
-      {/* Help Modal */}
+      <DirectorPinModal
+        open={pinModalState.open}
+        actionDescription={pinModalState.actionDescription}
+        expectedPin={directorPin}
+        onClose={() =>
+          setPinModalState({ open: false, actionDescription: '', onSuccess: null })
+        }
+        onVerified={() => {
+          const callback = pinModalState.onSuccess;
+          setDirectorUnlocked(true);
+          setPinModalState({ open: false, actionDescription: '', onSuccess: null });
+          showToast('Código verificado. Moderación de hilos desbloqueada.');
+          callback?.();
+        }}
+      />
+
+      {/* Mandatory Explicit Confirmation Modal before ANY Google Calendar API Write */}
+      {pendingGoogleExport && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-mauve-slate/75 backdrop-blur-[2px]"
+          onClick={() => !exportingGoogle && setPendingGoogleExport(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="gcal-confirm-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-[28px] bg-surface-container-high text-on-surface-container-high border border-outline-variant p-6 shadow-2xl flex flex-col gap-4"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-secondary/25 text-sage-green flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                  event_available
+                </span>
+              </div>
+              <div>
+                <h2 id="gcal-confirm-title" className="font-headline text-[17px] font-semibold">
+                  Confirmar envío a Google Calendar
+                </h2>
+                <p className="text-[11px] text-soft-lilac">
+                  {googleEmail
+                    ? `Cuenta: ${googleEmail}`
+                    : 'Se solicitará permiso en tu cuenta de Google'}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-[18px] bg-surface-container border border-outline-variant p-3.5 flex flex-col gap-1.5 text-[12px]">
+              <p className="font-title text-[14px] font-medium text-on-surface">
+                {pendingGoogleExport.title}
+              </p>
+              <p className="font-mono text-[11px] text-sage-green">
+                Fecha: {pendingGoogleExport.date} · Hora: {pendingGoogleExport.startTime}
+              </p>
+              {pendingGoogleExport.description && (
+                <p className="text-[11px] text-soft-lilac">{pendingGoogleExport.description}</p>
+              )}
+            </div>
+
+            <p className="text-[11px] text-soft-lilac">
+              ¿Deseas crear este evento directamente en tu calendario principal de Google Calendar?
+            </p>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={exportingGoogle}
+                onClick={() => setPendingGoogleExport(null)}
+                className="px-4 py-2 rounded-full bg-surface-container text-on-surface font-label text-[13px]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={exportingGoogle}
+                onClick={handleConfirmGoogleExport}
+                className="px-5 py-2 rounded-full bg-secondary text-on-secondary font-label text-[13px] font-medium hover:bg-primary-soft transition-colors disabled:opacity-60"
+              >
+                {exportingGoogle ? 'Enviando...' : 'Confirmar y crear en Google'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <HelpModal open={helpOpen} isAdmin={isAdmin} onClose={() => setHelpOpen(false)} />
 
-      {/* Full-Screen Real-Time Image Lightbox */}
       <ImageLightbox
-        src={lightbox.src}
-        alt={lightbox.alt}
-        onClose={() => setLightbox({ src: null })}
+        src={lightboxImage?.src ?? null}
+        alt={lightboxImage?.alt}
+        onClose={() => setLightboxImage(null)}
       />
+
+      <OfflineBanner />
     </div>
   );
 }

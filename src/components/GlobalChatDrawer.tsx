@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  CHAT_EMBLEM_URL,
+  DEFAULT_AI_MEDALS,
+  NORMAL_RECOGNITION_ICONS,
+} from '../data/initialData';
+import {
   compressImageFileToDataUrl,
   extractImageUrlFromText,
   isLikelyImageUrl,
 } from '../lib/imageUtils';
 import { getSelfBubbleClasses } from '../lib/themes';
-import type { GlobalMessageItem, MemberProfile } from '../types/board';
+import type {
+  GlobalMessageItem,
+  MedalCatalogItem,
+  MemberProfile,
+} from '../types/board';
 import { Avatar } from './Avatar';
 import { MentionText } from './MentionText';
 
@@ -15,16 +24,28 @@ interface GlobalChatDrawerProps {
   pinnedAnnouncement: string;
   currentMember: MemberProfile;
   isAdmin: boolean;
+  isDirector: boolean;
+  directorUnlocked: boolean;
+  members: MemberProfile[];
   membersById: Record<string, MemberProfile>;
+  customMedals: MedalCatalogItem[];
   activeMemberCount: number;
   onClose: () => void;
   onSendMessage: (payload: {
     text: string;
     imageUrl?: string;
     imageAlt?: string;
+    medal?: MedalCatalogItem;
+    medalRecipientId?: string;
+    medalRecipientName?: string;
     pinAsAnnouncement?: boolean;
   }) => Promise<void>;
   onUpdatePinned: (text: string) => Promise<void>;
+  onRequestDirectorUnlock: (actionDescription: string, onSuccess: () => void) => void;
+  onLockDirectorMode: () => void;
+  onEditMessage: (messageId: string, newText: string) => Promise<void>;
+  onDeleteMessage: (messageId: string) => Promise<void>;
+  onClearGlobalChat: () => Promise<void>;
   onOpenLightbox: (src: string, alt?: string) => void;
 }
 
@@ -42,22 +63,40 @@ export function GlobalChatDrawer({
   pinnedAnnouncement,
   currentMember,
   isAdmin,
+  isDirector,
+  directorUnlocked,
+  members,
   membersById,
+  customMedals,
   activeMemberCount,
   onClose,
   onSendMessage,
   onUpdatePinned,
+  onRequestDirectorUnlock,
+  onLockDirectorMode,
+  onEditMessage,
+  onDeleteMessage,
+  onClearGlobalChat,
   onOpenLightbox,
 }: GlobalChatDrawerProps) {
   const [draft, setDraft] = useState('');
   const [showImageBar, setShowImageBar] = useState(false);
+  const [showMedalTray, setShowMedalTray] = useState(false);
+  const [medalTrayTab, setMedalTrayTab] = useState<'ai_medal' | 'icon'>('ai_medal');
+  const [selectedMedal, setSelectedMedal] = useState<MedalCatalogItem | null>(null);
+  const [medalRecipientId, setMedalRecipientId] = useState<string>('');
   const [imageUrl, setImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
   const [editingPin, setEditingPin] = useState(false);
   const [pinDraft, setPinDraft] = useState(pinnedAnnouncement);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingMessageText, setEditingMessageText] = useState('');
+  const [confirmClearChat, setConfirmClearChat] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const allAiMedals = [...DEFAULT_AI_MEDALS, ...customMedals];
 
   useEffect(() => {
     setPinDraft(pinnedAnnouncement);
@@ -82,17 +121,49 @@ export function GlobalChatDrawer({
     e.preventDefault();
     const trimmed = draft.trim();
     const explicitUrl = imageUrl.trim();
-    if (!trimmed && !explicitUrl) return;
+    if (!trimmed && !explicitUrl && !selectedMedal) return;
 
     const finalImg = explicitUrl || detectedInlineUrl || '';
+    const recipient = members.find((m) => m.uid === medalRecipientId);
+    const chosenMedal = selectedMedal ?? undefined;
+
     setDraft('');
     setImageUrl('');
+    setSelectedMedal(null);
     setShowImageBar(false);
+    setShowMedalTray(false);
 
     await onSendMessage({
-      text: trimmed,
+      text:
+        trimmed ||
+        (chosenMedal
+          ? recipient
+            ? `¡Felicitaciones ${recipient.handle}! ${chosenMedal.subtitle}.`
+            : `${chosenMedal.name} — ${chosenMedal.subtitle}`
+          : ''),
       imageUrl: finalImg,
       imageAlt: finalImg ? 'Imagen compartida en Canal de Coordinación' : '',
+      medal: chosenMedal,
+      medalRecipientId: recipient?.uid,
+      medalRecipientName: recipient?.displayName,
+    });
+  };
+
+  const handleQuickSendMedal = async (item: MedalCatalogItem) => {
+    const recipient = members.find((m) => m.uid === medalRecipientId);
+    const caption =
+      draft.trim() ||
+      (recipient
+        ? `¡Felicitaciones ${recipient.handle}! ${item.subtitle}.`
+        : `${item.name} — ${item.subtitle}`);
+    setDraft('');
+    setSelectedMedal(null);
+    setShowMedalTray(false);
+    await onSendMessage({
+      text: caption,
+      medal: item,
+      medalRecipientId: recipient?.uid,
+      medalRecipientName: recipient?.displayName,
     });
   };
 
@@ -138,39 +209,104 @@ export function GlobalChatDrawer({
       >
         {/* Drawer Header */}
         <header className="flex items-center justify-between gap-4 px-6 py-4 border-b border-outline-variant bg-surface-container-high shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-secondary text-on-secondary shrink-0">
-              <span
-                className="material-symbols-outlined material-symbols-filled text-[22px]"
-                aria-hidden="true"
-              >
-                eco
-              </span>
-            </div>
-            <div>
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() =>
+                onOpenLightbox(CHAT_EMBLEM_URL, 'Serimus ut Metamus · Cultura et Sapientia')
+              }
+              title="Ver escudo del Canal de Coordinación"
+              className="w-11 h-11 rounded-full overflow-hidden border-2 border-[#C8AE6B]/80 shadow-md shrink-0 hover:scale-105 transition-transform"
+            >
+              <img
+                src={CHAT_EMBLEM_URL}
+                alt="Serimus ut Metamus · Cultura et Sapientia"
+                className="w-full h-full object-cover"
+              />
+            </button>
+            <div className="min-w-0">
               <h2
                 id="drawer-chat-title"
-                className="font-headline text-[18px] leading-[24px] font-medium text-on-surface-container"
+                className="font-headline text-[18px] leading-[24px] font-medium text-on-surface-container truncate"
               >
                 Canal de Coordinación
               </h2>
-              <p className="font-body text-[12px] leading-[18px] text-soft-lilac">
-                Chat en tiempo real · {activeMemberCount} integrantes
+              <p className="font-body text-[11px] leading-[16px] text-soft-lilac truncate">
+                Serimus ut Metamus · {activeMemberCount} integrantes
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar canal de coordinación"
-            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-soft-lilac hover:text-on-surface border border-outline-variant transition-colors"
-          >
-            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-              close
-            </span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isDirector && directorUnlocked && (
+              <button
+                type="button"
+                onClick={onLockDirectorMode}
+                title="Bloquear código de Directora"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-secondary/25 text-sage-green border border-sage-green/40 hover:bg-secondary/40 transition-colors"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  lock_open
+                </span>
+              </button>
+            )}
+            {isDirector && messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const askConfirm = () => setConfirmClearChat(true);
+                  if (directorUnlocked) {
+                    askConfirm();
+                  } else {
+                    onRequestDirectorUnlock('limpiar el hilo del chat general', askConfirm);
+                  }
+                }}
+                title="Limpiar hilo del chat (solo Directora)"
+                aria-label="Limpiar hilo del chat"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-container text-[#FFB4AB] border border-[#FFB4AB]/30 hover:bg-[#93000A]/40 transition-colors"
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  delete_sweep
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar canal de coordinación"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-soft-lilac hover:text-on-surface border border-outline-variant transition-colors"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </div>
         </header>
+
+        {confirmClearChat && isDirector && (
+          <div className="px-5 py-2.5 bg-[#93000A]/35 border-b border-[#FFB4AB]/35 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <p className="text-[12px] text-[#FFDAD6]">¿Borrar todos los mensajes del canal?</p>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setConfirmClearChat(false)}
+                className="px-2.5 py-1 rounded-full bg-surface-container text-[11px] text-on-surface"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setConfirmClearChat(false);
+                  await onClearGlobalChat();
+                }}
+                className="px-3 py-1 rounded-full bg-[#BA1A1A] text-white text-[11px] font-medium"
+              >
+                Sí, borrar
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Pinned Announcement Banner */}
         <div className="px-6 py-2.5 bg-secondary-container text-on-secondary-container border-b border-outline-variant shrink-0">
@@ -227,8 +363,18 @@ export function GlobalChatDrawer({
           )}
         </div>
 
-        {/* Real-Time Chat Feed */}
-        <div className="flex-1 overflow-y-auto organic-scroll px-6 py-4 flex flex-col gap-4">
+        {/* Real-Time Chat Feed with Subtle Institutional Emblem Watermark */}
+        <div className="relative flex-1 overflow-y-auto organic-scroll px-6 py-4 flex flex-col gap-4">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none sticky top-1/2 -translate-y-1/2 h-0 flex items-center justify-center z-0"
+          >
+            <img
+              src={CHAT_EMBLEM_URL}
+              alt=""
+              className="w-56 h-56 rounded-full object-cover opacity-[0.11] select-none"
+            />
+          </div>
           {messages.map((msg) => {
             const liveMember = membersById[msg.authorId];
             const authorName = liveMember?.displayName || msg.authorName;
@@ -238,17 +384,43 @@ export function GlobalChatDrawer({
             const inlineImg = !msg.imageUrl ? extractImageUrlFromText(msg.text) : null;
             const displayImage = msg.imageUrl || inlineImg || '';
             const imgBroken = brokenImages[msg.id];
+            const isAiMedalMsg = Boolean(msg.medalId && msg.medalKind === 'ai_medal' && msg.medalImageUrl);
+            const isIconMedalMsg = Boolean(msg.medalId && msg.medalKind === 'icon' && msg.medalIcon);
+            const isEditingThis = editingMessageId === msg.id;
+
+            const triggerEdit = () => {
+              const startEdit = () => {
+                setEditingMessageId(msg.id);
+                setEditingMessageText(msg.text);
+              };
+              if (directorUnlocked) {
+                startEdit();
+              } else {
+                onRequestDirectorUnlock('editar este mensaje del canal', startEdit);
+              }
+            };
+
+            const triggerDelete = () => {
+              const runDelete = () => {
+                void onDeleteMessage(msg.id);
+              };
+              if (directorUnlocked) {
+                runDelete();
+              } else {
+                onRequestDirectorUnlock('borrar este mensaje del canal', runDelete);
+              }
+            };
 
             return (
-              <div key={msg.id} className="flex items-start gap-2.5">
+              <div key={msg.id} className="relative z-10 flex items-start gap-2.5 group">
                 <Avatar
                   name={authorName}
                   photoURL={authorPhoto}
                   sizeClass="w-8 h-8"
                   borderClass={isSelf ? 'border border-sage-green' : 'border border-soft-lilac'}
                 />
-                <div className="flex-1 flex flex-col gap-1 min-w-0">
-                  <div className="flex items-baseline justify-between gap-2">
+                <div className="flex-1 flex flex-col gap-1.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
                     <span
                       className={`font-label text-[11px] leading-[16px] font-medium truncate ${
                         isSelf || msg.type === 'sage' ? 'text-sage-green' : 'text-soft-lilac'
@@ -257,49 +429,295 @@ export function GlobalChatDrawer({
                       {authorName}
                       {authorRole ? ` · ${authorRole}` : ''}
                     </span>
-                    <span className="font-mono text-[11px] leading-[16px] text-soft-lilac tabular-nums shrink-0">
-                      {msg.pending ? 'Enviando...' : formatTime(msg.createdAtMs)}
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {isDirector && !isEditingThis && (
+                        <div className="inline-flex items-center gap-0.5 opacity-75 group-hover:opacity-100 transition-opacity">
+                          <button
+                            type="button"
+                            onClick={triggerEdit}
+                            title="Editar mensaje (solo Directora)"
+                            aria-label="Editar mensaje"
+                            className="w-6 h-6 rounded-full inline-flex items-center justify-center text-soft-lilac hover:text-sage-green hover:bg-surface-container-high transition-colors"
+                          >
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                              edit
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={triggerDelete}
+                            title="Eliminar mensaje (solo Directora)"
+                            aria-label="Eliminar mensaje"
+                            className="w-6 h-6 rounded-full inline-flex items-center justify-center text-soft-lilac hover:text-[#FFB4AB] hover:bg-surface-container-high transition-colors"
+                          >
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                              delete
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                      <span className="font-mono text-[11px] leading-[16px] text-soft-lilac tabular-nums">
+                        {msg.pending ? 'Enviando...' : formatTime(msg.createdAtMs)}
+                        {msg.edited ? ' · editado' : ''}
+                      </span>
+                    </div>
                   </div>
-                  <div
-                    className={`rounded-[18px] px-4 py-2.5 flex flex-col gap-2 ${
-                      isSelf
-                        ? selfBubbleClasses
-                        : msg.type === 'sage'
-                          ? 'bg-secondary text-on-secondary'
-                          : 'bg-primary-soft text-on-primary-soft'
-                    }`}
-                  >
-                    {msg.text && (
-                      <p className="font-body text-[12px] leading-[18px] break-words">
-                        <MentionText text={msg.text} />
-                      </p>
-                    )}
 
-                    {displayImage && !imgBroken && (
+                  {/* Transparent AI Medal floats cleanly with NO background box */}
+                  {isAiMedalMsg && (
+                    <div className="flex flex-col items-center gap-1.5 py-1.5 bg-transparent">
                       <button
                         type="button"
-                        onClick={() => onOpenLightbox(displayImage, msg.imageAlt || authorName)}
-                        className="rounded-[12px] overflow-hidden border border-black/15 text-left"
+                        onClick={() =>
+                          onOpenLightbox(msg.medalImageUrl || '', msg.medalName || 'Medalla IA')
+                        }
+                        className="bg-transparent border-0 p-0 focus:outline-none group"
+                        title="Ampliar medalla"
                       >
                         <img
-                          src={displayImage}
-                          alt={msg.imageAlt || 'Imagen compartida'}
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setBrokenImages((prev) => ({ ...prev, [msg.id]: true }))
-                          }
-                          className="w-full max-h-48 object-cover"
+                          src={msg.medalImageUrl}
+                          alt={msg.medalName || 'Medalla de reconocimiento'}
+                          className="w-32 h-32 object-contain bg-transparent drop-shadow-[0_10px_20px_rgba(0,0,0,0.52)] group-hover:scale-105 transition-transform"
                         />
                       </button>
-                    )}
-                  </div>
+                      <div className="text-center">
+                        <p className="font-headline text-[13px] font-semibold text-on-surface">
+                          {msg.medalName}
+                        </p>
+                        {msg.medalRecipientName && (
+                          <p className="text-[11px] text-sage-green font-medium">
+                            Reconocimiento para {msg.medalRecipientName}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Normal Recognition Icon badge */}
+                  {isIconMedalMsg && (
+                    <div className="flex items-center gap-2.5 px-3 py-2 rounded-[16px] bg-surface-container-high border border-outline-variant/80">
+                      <span
+                        className="material-symbols-outlined material-symbols-filled text-[28px] shrink-0"
+                        style={{ color: msg.medalAccent || '#E8B84B' }}
+                      >
+                        {msg.medalIcon}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-title text-[12px] font-medium text-on-surface">
+                          {msg.medalName}
+                        </p>
+                        {msg.medalRecipientName && (
+                          <p className="text-[11px] text-sage-green truncate">
+                            Para: {msg.medalRecipientName}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Text / Image Bubble */}
+                  {(msg.text || isEditingThis || (displayImage && !imgBroken)) && (
+                    <div
+                      className={`rounded-[18px] px-4 py-2.5 flex flex-col gap-2 ${
+                        isSelf
+                          ? selfBubbleClasses
+                          : msg.type === 'sage'
+                            ? 'bg-secondary text-on-secondary'
+                            : 'bg-primary-soft text-on-primary-soft'
+                      }`}
+                    >
+                      {isEditingThis ? (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const trimmed = editingMessageText.trim();
+                            if (!trimmed) return;
+                            await onEditMessage(msg.id, trimmed);
+                            setEditingMessageId(null);
+                            setEditingMessageText('');
+                          }}
+                          className="flex flex-col gap-2"
+                        >
+                          <textarea
+                            rows={2}
+                            autoFocus
+                            value={editingMessageText}
+                            onChange={(e) => setEditingMessageText(e.target.value)}
+                            className="w-full rounded-[12px] bg-surface-container text-on-surface border border-sage-green px-3 py-1.5 text-[12px] focus:outline-none resize-none"
+                          />
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMessageId(null);
+                                setEditingMessageText('');
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-surface-container text-soft-lilac text-[11px]"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="submit"
+                              className="px-3 py-1 rounded-full bg-primary text-on-primary text-[11px] font-medium"
+                            >
+                              Guardar
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        msg.text && (
+                          <p className="font-body text-[12px] leading-[18px] break-words">
+                            <MentionText text={msg.text} />
+                          </p>
+                        )
+                      )}
+
+                      {displayImage && !imgBroken && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenLightbox(displayImage, msg.imageAlt || authorName)}
+                          className="rounded-[12px] overflow-hidden border border-black/15 text-left"
+                        >
+                          <img
+                            src={displayImage}
+                            alt={msg.imageAlt || 'Imagen compartida'}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setBrokenImages((prev) => ({ ...prev, [msg.id]: true }))
+                            }
+                            className="w-full max-h-48 object-cover"
+                          />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             );
           })}
           <div ref={endRef} />
         </div>
+
+        {/* Medal & Normal Icon Picker Tray */}
+        {showMedalTray && (
+          <div className="mx-3 mb-2 rounded-[20px] bg-surface-container-high border border-sage-green/60 p-3 flex flex-col gap-2.5 shadow-xl shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-surface-container border border-outline-variant">
+                <button
+                  type="button"
+                  onClick={() => setMedalTrayTab('ai_medal')}
+                  className={`px-3 py-1 rounded-full text-[11px] font-label font-medium transition-colors ${
+                    medalTrayTab === 'ai_medal'
+                      ? 'bg-primary text-on-primary'
+                      : 'text-soft-lilac hover:text-on-surface'
+                  }`}
+                >
+                  Medallas IA
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMedalTrayTab('icon')}
+                  className={`px-3 py-1 rounded-full text-[11px] font-label font-medium transition-colors ${
+                    medalTrayTab === 'icon'
+                      ? 'bg-secondary text-on-secondary'
+                      : 'text-soft-lilac hover:text-on-surface'
+                  }`}
+                >
+                  Iconos normales
+                </button>
+              </div>
+
+              <select
+                value={medalRecipientId}
+                onChange={(e) => setMedalRecipientId(e.target.value)}
+                aria-label="Destinatario del reconocimiento"
+                className="max-w-[165px] rounded-full bg-surface-container border border-outline-variant px-2.5 py-1 text-[11px] text-on-surface focus:border-sage-green focus:outline-none"
+              >
+                <option value="">Para todo el equipo</option>
+                {members.map((m) => (
+                  <option key={m.uid} value={m.uid}>
+                    Para: {m.displayName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {medalTrayTab === 'ai_medal' ? (
+              <div className="grid grid-cols-3 gap-2 max-h-48 overflow-y-auto organic-scroll pr-1">
+                {allAiMedals.map((medal) => (
+                  <button
+                    key={medal.id}
+                    type="button"
+                    onClick={() => handleQuickSendMedal(medal)}
+                    title={`Enviar medalla "${medal.name}" al chat`}
+                    className="p-2 rounded-[16px] bg-surface-container/60 hover:bg-surface border border-outline-variant hover:border-sage-green flex flex-col items-center text-center gap-1 transition-all"
+                  >
+                    <img
+                      src={medal.imageUrl}
+                      alt={medal.name}
+                      className="w-16 h-16 object-contain bg-transparent drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
+                    />
+                    <span className="text-[10px] font-label text-on-surface leading-tight line-clamp-2">
+                      {medal.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-4 gap-2">
+                {NORMAL_RECOGNITION_ICONS.map((iconItem) => (
+                  <button
+                    key={iconItem.id}
+                    type="button"
+                    onClick={() => handleQuickSendMedal(iconItem)}
+                    title={`Enviar icono "${iconItem.name}" al chat`}
+                    className="p-2 rounded-[14px] bg-surface-container/70 hover:bg-surface border border-outline-variant hover:border-sage-green flex flex-col items-center text-center gap-1 transition-colors"
+                  >
+                    <span
+                      className="material-symbols-outlined material-symbols-filled text-[24px]"
+                      style={{ color: iconItem.accentColor || '#E8B84B' }}
+                    >
+                      {iconItem.icon}
+                    </span>
+                    <span className="text-[10px] font-label text-on-surface leading-tight truncate w-full">
+                      {iconItem.name.split(' ')[0]}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Selected Medal Preview Chip */}
+        {selectedMedal && (
+          <div className="mx-4 mb-2 flex items-center justify-between gap-2 px-3 py-2 rounded-[14px] bg-surface-container-high border border-sage-green/60 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              {selectedMedal.kind === 'ai_medal' && selectedMedal.imageUrl ? (
+                <img
+                  src={selectedMedal.imageUrl}
+                  alt={selectedMedal.name}
+                  className="w-9 h-9 object-contain bg-transparent"
+                />
+              ) : (
+                <span
+                  className="material-symbols-outlined material-symbols-filled text-[22px]"
+                  style={{ color: selectedMedal.accentColor || '#E8B84B' }}
+                >
+                  {selectedMedal.icon}
+                </span>
+              )}
+              <span className="text-[12px] text-on-surface truncate">{selectedMedal.name}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedMedal(null)}
+              className="text-soft-lilac hover:text-on-surface"
+            >
+              <span className="material-symbols-outlined text-[16px]">close</span>
+            </button>
+          </div>
+        )}
 
         {/* Live Image URL Preview */}
         {(isLikelyImageUrl(imageUrl) || detectedInlineUrl) && (
@@ -349,11 +767,33 @@ export function GlobalChatDrawer({
         {/* Composer Footer */}
         <form
           onSubmit={handleSubmit}
-          className="px-4 py-3 border-t border-outline-variant bg-surface-container-high flex items-center gap-2 shrink-0"
+          className="px-4 py-3 border-t border-outline-variant bg-surface-container-high flex items-center gap-1.5 shrink-0"
         >
           <button
             type="button"
-            onClick={() => setShowImageBar((v) => !v)}
+            onClick={() => {
+              setShowMedalTray((v) => !v);
+              setShowImageBar(false);
+            }}
+            title="Enviar Medalla IA o Icono"
+            aria-label="Enviar Medalla IA o Icono"
+            className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
+              showMedalTray
+                ? 'bg-primary text-on-primary'
+                : 'bg-surface-container text-[#E8B84B] hover:bg-primary hover:text-on-primary'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+              workspace_premium
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowImageBar((v) => !v);
+              setShowMedalTray(false);
+            }}
             title="Enviar imagen o URL"
             aria-label="Enviar imagen o URL"
             className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
@@ -371,9 +811,9 @@ export function GlobalChatDrawer({
             type="text"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Escribir mensaje o pegar URL de imagen..."
+            placeholder="Escribir mensaje o pegar URL..."
             aria-label="Escribir anuncio al equipo"
-            className="flex-1 min-w-0 rounded-full bg-surface-container border border-outline-variant px-4 py-2 text-[13px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none"
+            className="flex-1 min-w-0 rounded-full bg-surface-container border border-outline-variant px-3.5 py-2 text-[13px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none"
           />
 
           {isAdmin && (

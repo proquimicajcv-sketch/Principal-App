@@ -30,6 +30,10 @@ interface TaskDetailModalProps {
   task: TaskItem | null;
   currentMember: MemberProfile;
   isAdmin: boolean;
+  isDirector: boolean;
+  directorUnlocked: boolean;
+  isFirebaseConnected: boolean;
+  localMessages: TaskMessageItem[];
   members: MemberProfile[];
   membersById: Record<string, MemberProfile>;
   onClose: () => void;
@@ -46,6 +50,11 @@ interface TaskDetailModalProps {
     imageAlt?: string;
     attachment?: string;
   }) => Promise<void>;
+  onRequestDirectorUnlock: (actionDescription: string, onSuccess: () => void) => void;
+  onLockDirectorMode: () => void;
+  onEditMessage: (taskId: string, messageId: string, newText: string) => Promise<void>;
+  onDeleteMessage: (taskId: string, messageId: string) => Promise<void>;
+  onClearThread: (taskId: string) => Promise<void>;
   onOpenLightbox: (src: string, alt?: string) => void;
 }
 
@@ -61,6 +70,10 @@ export function TaskDetailModal({
   task,
   currentMember,
   isAdmin,
+  isDirector,
+  directorUnlocked,
+  isFirebaseConnected,
+  localMessages,
   members,
   membersById,
   onClose,
@@ -71,9 +84,14 @@ export function TaskDetailModal({
   onUpdateCoverImage,
   onDeleteTask,
   onSendMessage,
+  onRequestDirectorUnlock,
+  onLockDirectorMode,
+  onEditMessage,
+  onDeleteMessage,
+  onClearThread,
   onOpenLightbox,
 }: TaskDetailModalProps) {
-  const [messages, setMessages] = useState<TaskMessageItem[]>([]);
+  const [firestoreMessages, setFirestoreMessages] = useState<TaskMessageItem[]>([]);
   const [commentText, setCommentText] = useState('');
   const [showImageBar, setShowImageBar] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
@@ -83,6 +101,9 @@ export function TaskDetailModal({
   const [showMilestoneInput, setShowMilestoneInput] = useState(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [uploading, setUploading] = useState(false);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingMessageText, setEditingMessageText] = useState('');
+  const [confirmClearThread, setConfirmClearThread] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -92,10 +113,10 @@ export function TaskDetailModal({
 
   const taskId = task?.id ?? null;
 
-  // Real-time Firestore listener on tasks/{taskId}/messages
+  // Real-time Firestore listener ONLY when authenticated with Firebase
   useEffect(() => {
-    if (!taskId) {
-      setMessages([]);
+    if (!taskId || !isFirebaseConnected) {
+      setFirestoreMessages([]);
       return;
     }
 
@@ -127,11 +148,12 @@ export function TaskDetailModal({
               imageAlt: String(data.imageAlt || ''),
               attachment: String(data.attachment || ''),
               createdAtMs: ts?.toMillis ? ts.toMillis() : Date.now(),
+              edited: Boolean(data.edited),
               pending: docSnap.metadata.hasPendingWrites,
             };
           })
           .sort((a, b) => a.createdAtMs - b.createdAtMs);
-        setMessages(list);
+        setFirestoreMessages(list);
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, path);
@@ -139,7 +161,9 @@ export function TaskDetailModal({
     );
 
     return unsubscribe;
-  }, [taskId]);
+  }, [taskId, isFirebaseConnected]);
+
+  const messages = isFirebaseConnected ? firestoreMessages : localMessages;
 
   useEffect(() => {
     if (!taskId) return;
@@ -162,6 +186,9 @@ export function TaskDetailModal({
     setShowAssigneeEditor(false);
     setNewMilestone('');
     setShowMilestoneInput(false);
+    setEditingMessageId(null);
+    setEditingMessageText('');
+    setConfirmClearThread(false);
   }, [taskId]);
 
   if (!task) return null;
@@ -400,6 +427,17 @@ export function TaskDetailModal({
               <p className="font-body text-[12px] leading-[18px] text-pebble-muted">
                 {task.department || task.subtitle}
               </p>
+              {task.dueDate && (
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-mono text-deep-purple mt-1">
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    calendar_month
+                  </span>
+                  <span>
+                    Agenda: {task.dueDate}
+                    {task.dueTime ? ` · ${task.dueTime}` : ''}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Description */}
@@ -590,32 +628,96 @@ export function TaskDetailModal({
 
         {/* RIGHT PANE: Real-Time Dedicated Task Chat Thread */}
         <section className="lg:col-span-6 p-6 md:p-8 bg-surface-container text-on-surface-container flex flex-col justify-between gap-4 min-h-[380px] max-h-[44vh] lg:max-h-[92vh]">
-          <header className="flex items-center justify-between gap-4 pb-4 border-b border-outline-variant shrink-0">
-            <div className="flex items-center gap-2.5">
-              <span className="material-symbols-outlined text-sage-green text-[22px]" aria-hidden="true">
+          <header className="flex items-center justify-between gap-2 pb-4 border-b border-outline-variant shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="material-symbols-outlined text-sage-green text-[22px] shrink-0" aria-hidden="true">
                 forum
               </span>
-              <div>
-                <h3 className="font-title text-[18px] leading-[24px] font-medium text-on-surface-container">
+              <div className="min-w-0">
+                <h3 className="font-title text-[18px] leading-[24px] font-medium text-on-surface-container truncate">
                   Hilo en Tiempo Real
                 </h3>
-                <p className="font-body text-[12px] leading-[18px] text-soft-lilac">
+                <p className="font-body text-[12px] leading-[18px] text-soft-lilac truncate">
                   {uniqueParticipants} participantes · Sincronizado en vivo
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar modal"
-              className="hidden lg:inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-soft-lilac hover:text-on-surface border border-outline-variant transition-colors"
-            >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                close
-              </span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isDirector && directorUnlocked && (
+                <button
+                  type="button"
+                  onClick={onLockDirectorMode}
+                  title="Bloquear código de Directora"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary/25 text-sage-green border border-sage-green/40 text-[10px] font-label hover:bg-secondary/40 transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    lock_open
+                  </span>
+                  <span>Directora</span>
+                </button>
+              )}
+
+              {isDirector && messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const askConfirm = () => setConfirmClearThread(true);
+                    if (directorUnlocked) {
+                      askConfirm();
+                    } else {
+                      onRequestDirectorUnlock('borrar todo este hilo', askConfirm);
+                    }
+                  }}
+                  title="Borrar hilo completo (solo Directora)"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high text-[#FFB4AB] border border-[#FFB4AB]/30 hover:bg-[#93000A]/40 text-[11px] font-label transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    delete_sweep
+                  </span>
+                  <span className="hidden sm:inline">Borrar hilo</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar modal"
+                className="hidden lg:inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-soft-lilac hover:text-on-surface border border-outline-variant transition-colors"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
           </header>
+
+          {confirmClearThread && isDirector && (
+            <div className="rounded-[16px] bg-[#93000A]/30 border border-[#FFB4AB]/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <p className="text-[12px] text-[#FFDAD6]">
+                ¿Eliminar todos los mensajes de este hilo?
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearThread(false)}
+                  className="px-3 py-1 rounded-full bg-surface-container text-[11px] text-on-surface"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setConfirmClearThread(false);
+                    await onClearThread(task.id);
+                  }}
+                  className="px-3 py-1 rounded-full bg-[#BA1A1A] text-white text-[11px] font-medium"
+                >
+                  Sí, borrar hilo
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Real-Time Chat History */}
           <div className="flex-1 overflow-y-auto organic-scroll flex flex-col gap-4 py-1 pr-1">
@@ -634,9 +736,33 @@ export function TaskDetailModal({
               const imgBroken = brokenImages[msg.id];
               const inlineImg = !msg.imageUrl ? extractImageUrlFromText(msg.text) : null;
               const displayImage = msg.imageUrl || inlineImg || '';
+              const isEditingThis = editingMessageId === msg.id;
+
+              const triggerEdit = () => {
+                const startEdit = () => {
+                  setEditingMessageId(msg.id);
+                  setEditingMessageText(msg.text);
+                };
+                if (directorUnlocked) {
+                  startEdit();
+                } else {
+                  onRequestDirectorUnlock('editar este mensaje del hilo', startEdit);
+                }
+              };
+
+              const triggerDelete = () => {
+                const runDelete = () => {
+                  void onDeleteMessage(task.id, msg.id);
+                };
+                if (directorUnlocked) {
+                  runDelete();
+                } else {
+                  onRequestDirectorUnlock('borrar este mensaje del hilo', runDelete);
+                }
+              };
 
               return (
-                <div key={msg.id} className="flex items-start gap-2.5">
+                <div key={msg.id} className="flex items-start gap-2.5 group">
                   <Avatar
                     name={authorName}
                     photoURL={authorPhoto}
@@ -644,7 +770,7 @@ export function TaskDetailModal({
                     borderClass={isSelf ? 'border border-sage-green' : 'border border-soft-lilac'}
                   />
                   <div className="flex-1 flex flex-col gap-1 min-w-0">
-                    <div className="flex items-baseline justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2">
                       <span
                         className={`font-label text-[11px] leading-[16px] font-medium truncate ${
                           isSelf ? 'text-sage-green' : 'text-soft-lilac'
@@ -653,9 +779,38 @@ export function TaskDetailModal({
                         {authorName}
                         {authorRole ? ` · ${authorRole}` : ''}
                       </span>
-                      <span className="font-mono text-[11px] leading-[16px] text-soft-lilac tabular-nums shrink-0">
-                        {msg.pending ? 'Enviando...' : formatMsgTime(msg.createdAtMs)}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isDirector && !isEditingThis && (
+                          <div className="inline-flex items-center gap-0.5 opacity-75 group-hover:opacity-100 transition-opacity">
+                            <button
+                              type="button"
+                              onClick={triggerEdit}
+                              title="Editar mensaje (solo Directora)"
+                              aria-label="Editar mensaje"
+                              className="w-6 h-6 rounded-full inline-flex items-center justify-center text-soft-lilac hover:text-sage-green hover:bg-surface-container-high transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                edit
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={triggerDelete}
+                              title="Eliminar mensaje (solo Directora)"
+                              aria-label="Eliminar mensaje"
+                              className="w-6 h-6 rounded-full inline-flex items-center justify-center text-soft-lilac hover:text-[#FFB4AB] hover:bg-surface-container-high transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                delete
+                              </span>
+                            </button>
+                          </div>
+                        )}
+                        <span className="font-mono text-[11px] leading-[16px] text-soft-lilac tabular-nums">
+                          {msg.pending ? 'Enviando...' : formatMsgTime(msg.createdAtMs)}
+                          {msg.edited ? ' · editado' : ''}
+                        </span>
+                      </div>
                     </div>
 
                     <div
@@ -665,10 +820,50 @@ export function TaskDetailModal({
                           : 'bg-surface-container-high border border-outline-variant text-on-surface'
                       }`}
                     >
-                      {msg.text && (
-                        <p className="font-body text-[12px] leading-[18px] break-words">
-                          <MentionText text={msg.text} />
-                        </p>
+                      {isEditingThis ? (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const trimmed = editingMessageText.trim();
+                            if (!trimmed) return;
+                            await onEditMessage(task.id, msg.id, trimmed);
+                            setEditingMessageId(null);
+                            setEditingMessageText('');
+                          }}
+                          className="flex flex-col gap-2"
+                        >
+                          <textarea
+                            rows={2}
+                            autoFocus
+                            value={editingMessageText}
+                            onChange={(e) => setEditingMessageText(e.target.value)}
+                            className="w-full rounded-[12px] bg-surface-container text-on-surface border border-sage-green px-3 py-1.5 text-[12px] focus:outline-none resize-none"
+                          />
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMessageId(null);
+                                setEditingMessageText('');
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-surface-container text-soft-lilac text-[11px]"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="submit"
+                              className="px-3 py-1 rounded-full bg-primary text-on-primary text-[11px] font-medium"
+                            >
+                              Guardar
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        msg.text && (
+                          <p className="font-body text-[12px] leading-[18px] break-words">
+                            <MentionText text={msg.text} />
+                          </p>
+                        )
                       )}
 
                       {displayImage && !imgBroken && (

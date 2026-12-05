@@ -5,6 +5,38 @@ export type FloralIntensity = 'soft' | 'medium' | 'vivid';
 export type BubbleColor = 'sage' | 'lilac' | 'plum';
 export type RoleColor = 'primary' | 'secondary' | 'lilac' | 'deep';
 
+export type MedalKind = 'ai_medal' | 'icon';
+
+export interface MedalCatalogItem {
+  id: string;
+  workspaceId: string;
+  name: string;
+  subtitle: string;
+  kind: MedalKind;
+  imageUrl?: string; // Transparent PNG for AI medals
+  icon?: string; // Material Symbol for normal icons
+  accentColor?: string; // Accent hex for normal icons
+  isCustom?: boolean;
+  createdBy?: string;
+}
+
+export interface MedalAwardItem {
+  id: string;
+  workspaceId: string;
+  recipientId: string;
+  recipientName: string;
+  medalId: string;
+  medalName: string;
+  medalKind: MedalKind;
+  medalImageUrl: string;
+  medalIcon: string;
+  medalAccent: string;
+  reason: string;
+  awardedById: string;
+  awardedByName: string;
+  createdAtMs: number;
+}
+
 export interface ColumnConfig {
   id: ColumnId;
   title: string;
@@ -67,6 +99,7 @@ export interface BoardConfig {
   pinnedAnnouncement: string;
   coordinatorName: string;
   coordinatorTitle: string;
+  directorPin?: string;
   seeded: boolean;
   updatedBy: string;
 }
@@ -99,6 +132,8 @@ export interface TaskItem {
   imageUrl: string;
   commentCount: number;
   createdBy: string;
+  dueDate?: string; // YYYY-MM-DD
+  dueTime?: string; // HH:mm
 }
 
 export interface TaskMessageItem {
@@ -114,6 +149,7 @@ export interface TaskMessageItem {
   imageAlt: string;
   attachment: string;
   createdAtMs: number;
+  edited?: boolean;
   pending?: boolean;
 }
 
@@ -127,7 +163,26 @@ export interface GlobalMessageItem {
   text: string;
   imageUrl: string;
   imageAlt: string;
+  medalId?: string;
+  medalName?: string;
+  medalKind?: MedalKind;
+  medalImageUrl?: string;
+  medalIcon?: string;
+  medalAccent?: string;
+  medalRecipientName?: string;
   type: 'sage' | 'lilac';
   createdAtMs: number;
+  edited?: boolean;
   pending?: boolean;
+}
+
+export interface CalendarEventItem {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  endTime?: string; // HH:mm
+  description?: string;
+  source: 'google' | 'local';
+  htmlLink?: string;
 }

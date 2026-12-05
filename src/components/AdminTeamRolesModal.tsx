@@ -2,12 +2,15 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import {
   GENERAL_COORDINATOR_NAME,
   GENERAL_COORDINATOR_TITLE,
+  INSTITUTIONAL_DOMAIN,
   ROLE_ICONS,
   SUGGESTED_RANKS,
 } from '../data/initialData';
+import { normalizeInstitutionalEmail } from '../lib/firebase';
 import { compressImageFileToDataUrl } from '../lib/imageUtils';
 import type {
   InvitationItem,
+  MedalAwardItem,
   MemberProfile,
   RoleColor,
   RoleItem,
@@ -22,6 +25,7 @@ interface AdminTeamRolesModalProps {
   memberEmails: Record<string, string>;
   roles: RoleItem[];
   invitations: InvitationItem[];
+  awards: MedalAwardItem[];
   onClose: () => void;
   onAssignMember: (payload: {
     memberId: string;
@@ -34,14 +38,16 @@ interface AdminTeamRolesModalProps {
     displayName?: string;
   }) => Promise<void>;
   onUpdateMemberPhoto: (memberId: string, photoURL: string) => Promise<void>;
-  onInviteMember: (payload: {
+  onAddManualMember: (payload: {
     email: string;
     displayName: string;
     roleId: string;
     roleName: string;
     rank: string;
     isAdmin: boolean;
+    photoURL?: string;
   }) => Promise<void>;
+  onDeleteMember?: (memberId: string) => Promise<void>;
   onDeleteInvitation: (email: string, removeAdminEmail: boolean) => Promise<void>;
   onCreateRole: (payload: {
     name: string;
@@ -52,6 +58,7 @@ interface AdminTeamRolesModalProps {
     description: string;
   }) => Promise<void>;
   onDeleteRole: (roleId: string) => Promise<void>;
+  onOpenGrantMedalForMember: (memberId: string) => void;
 }
 
 type ModalTab = 'members' | 'invite' | 'roles';
@@ -64,13 +71,16 @@ export function AdminTeamRolesModal({
   memberEmails,
   roles,
   invitations,
+  awards,
   onClose,
   onAssignMember,
   onUpdateMemberPhoto,
-  onInviteMember,
+  onAddManualMember,
+  onDeleteMember,
   onDeleteInvitation,
   onCreateRole,
   onDeleteRole,
+  onOpenGrantMedalForMember,
 }: AdminTeamRolesModalProps) {
   const [activeTab, setActiveTab] = useState<ModalTab>('members');
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
@@ -79,12 +89,14 @@ export function AdminTeamRolesModal({
   const [editIsAdmin, setEditIsAdmin] = useState(false);
   const [editStatus, setEditStatus] = useState<'active' | 'pending'>('active');
 
-  // Invite form state
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteName, setInviteName] = useState('');
-  const [inviteRoleId, setInviteRoleId] = useState('');
-  const [inviteRank, setInviteRank] = useState(SUGGESTED_RANKS[3]);
-  const [inviteIsAdmin, setInviteIsAdmin] = useState(false);
+  // Manual member creation state (@sps.ed.cr)
+  const [newEmailInput, setNewEmailInput] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newRoleId, setNewRoleId] = useState('');
+  const [newRank, setNewRank] = useState(SUGGESTED_RANKS[3]);
+  const [newIsAdmin, setNewIsAdmin] = useState(false);
+  const [newPhotoURL, setNewPhotoURL] = useState('');
+  const newMemberFileRef = useRef<HTMLInputElement>(null);
 
   // Create custom role form state
   const [roleName, setRoleName] = useState('');
@@ -100,12 +112,12 @@ export function AdminTeamRolesModal({
   const memberPhotoFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (roles.length > 0 && !inviteRoleId) {
+    if (roles.length > 0 && !newRoleId) {
       const def = roles.find((r) => r.id === 'secretaria') || roles[0];
-      setInviteRoleId(def.id);
-      setInviteRank(def.rank);
+      setNewRoleId(def.id);
+      setNewRank(def.rank);
     }
-  }, [roles, inviteRoleId]);
+  }, [roles, newRoleId]);
 
   useEffect(() => {
     if (!open) return;
@@ -139,7 +151,7 @@ export function AdminTeamRolesModal({
         rank: editRank.trim() || chosenRole?.rank || m.rank,
         isAdmin: editIsAdmin,
         status: editStatus,
-        memberEmail: memberEmails[m.uid],
+        memberEmail: memberEmails[m.uid] || m.email,
         displayName: m.displayName,
       });
       setEditingMemberId(null);
@@ -157,9 +169,9 @@ export function AdminTeamRolesModal({
     if (!file || !targetId) return;
     setBusy(true);
     try {
-      const compressed = await compressImageFileToDataUrl(file, 420, 0.8);
+      const compressed = await compressImageFileToDataUrl(file, 420, 0.82);
       await onUpdateMemberPhoto(targetId, compressed);
-      setStatusMessage('Foto provisional actualizada en tiempo real.');
+      setStatusMessage('Foto actualizada correctamente.');
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'No se pudo subir la foto.');
     } finally {
@@ -168,27 +180,53 @@ export function AdminTeamRolesModal({
     }
   };
 
-  const handleInviteSubmit = async (e: FormEvent) => {
+  const handleNewMemberPhotoChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageFileToDataUrl(file, 420, 0.82);
+      setNewPhotoURL(compressed);
+    } catch {
+      setStatusMessage('No se pudo procesar la foto seleccionada.');
+    } finally {
+      if (newMemberFileRef.current) newMemberFileRef.current.value = '';
+    }
+  };
+
+  const handleAddManualSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!inviteEmail.trim() || !inviteName.trim()) return;
+    if (!newName.trim() || !newEmailInput.trim()) return;
+    const normalizedEmail = normalizeInstitutionalEmail(newEmailInput);
+    if (!normalizedEmail.endsWith(INSTITUTIONAL_DOMAIN)) {
+      setStatusMessage(
+        `El correo institucional debe terminar en ${INSTITUTIONAL_DOMAIN} (ejemplo: nombre.apellido${INSTITUTIONAL_DOMAIN}).`
+      );
+      return;
+    }
+
     setBusy(true);
     setStatusMessage('');
     try {
-      const chosenRole = roles.find((r) => r.id === inviteRoleId);
-      await onInviteMember({
-        email: inviteEmail.trim().toLowerCase(),
-        displayName: inviteName.trim(),
+      const chosenRole = roles.find((r) => r.id === newRoleId);
+      await onAddManualMember({
+        email: normalizedEmail,
+        displayName: newName.trim(),
         roleId: chosenRole?.id || 'secretaria',
         roleName: chosenRole?.name || 'Secretaría',
-        rank: inviteRank.trim() || chosenRole?.rank || 'Gestión Administrativa',
-        isAdmin: inviteIsAdmin,
+        rank: newRank.trim() || chosenRole?.rank || 'Gestión Administrativa',
+        isAdmin: newIsAdmin,
+        photoURL: newPhotoURL,
       });
-      setInviteEmail('');
-      setInviteName('');
-      setInviteIsAdmin(false);
-      setStatusMessage('Pre-asignación guardada. Al iniciar sesión con Google recibirá este rol automáticamente.');
+      setNewEmailInput('');
+      setNewName('');
+      setNewIsAdmin(false);
+      setNewPhotoURL('');
+      setStatusMessage(
+        `Integrante agregado al equipo con correo ${normalizedEmail}. Ya puedes asignarle tareas y medallas.`
+      );
+      setActiveTab('members');
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : 'Error al guardar invitación.');
+      setStatusMessage(err instanceof Error ? err.message : 'Error al agregar persona.');
     } finally {
       setBusy(false);
     }
@@ -239,7 +277,7 @@ export function AdminTeamRolesModal({
               {isAdmin ? 'Gestión de Equipo, Roles y Rangos' : 'Directorio del Equipo Directivo'}
             </h2>
             <p className="text-[12px] text-soft-lilac">
-              {GENERAL_COORDINATOR_NAME} · {GENERAL_COORDINATOR_TITLE}
+              {GENERAL_COORDINATOR_NAME} · {GENERAL_COORDINATOR_TITLE} · Dominio {INSTITUTIONAL_DOMAIN}
             </p>
           </div>
           <button
@@ -254,7 +292,7 @@ export function AdminTeamRolesModal({
           </button>
         </header>
 
-        {/* Hidden photo uploader for admin provisional avatar updates */}
+        {/* Hidden photo uploader for admin avatar updates */}
         <input
           ref={memberPhotoFileInputRef}
           type="file"
@@ -275,7 +313,7 @@ export function AdminTeamRolesModal({
                   : 'bg-surface-container text-soft-lilac hover:text-on-surface'
               }`}
             >
-              Cuentas y Miembros ({members.length})
+              Equipo ({members.length})
               {pendingCount > 0 ? ` · ${pendingCount} pendiente${pendingCount > 1 ? 's' : ''}` : ''}
             </button>
             <button
@@ -287,7 +325,7 @@ export function AdminTeamRolesModal({
                   : 'bg-surface-container text-soft-lilac hover:text-on-surface'
               }`}
             >
-              Agregar Persona / Invitar ({invitations.length})
+              + Agregar Persona (@sps.ed.cr)
             </button>
             <button
               type="button"
@@ -323,8 +361,9 @@ export function AdminTeamRolesModal({
             <div className="flex flex-col gap-3">
               {members.map((member) => {
                 const isEditing = editingMemberId === member.id;
-                const email = memberEmails[member.uid];
+                const email = memberEmails[member.uid] || member.email;
                 const isPending = member.status === 'pending';
+                const memberAwards = awards.filter((a) => a.recipientId === member.uid);
 
                 return (
                   <div
@@ -341,7 +380,7 @@ export function AdminTeamRolesModal({
                           <Avatar
                             name={member.displayName}
                             photoURL={member.photoURL}
-                            sizeClass="w-11 h-11"
+                            sizeClass="w-12 h-12"
                             borderClass={
                               member.isAdmin
                                 ? 'border-2 border-sage-green'
@@ -351,7 +390,7 @@ export function AdminTeamRolesModal({
                           {isAdmin && (
                             <button
                               type="button"
-                              title="Actualizar foto provisional"
+                              title="Cambiar foto"
                               onClick={() => {
                                 photoUploadMemberRef.current = member.id;
                                 memberPhotoFileInputRef.current?.click();
@@ -385,23 +424,82 @@ export function AdminTeamRolesModal({
                               {email}
                             </p>
                           )}
+
+                          {/* Member earned medals mini showcase */}
+                          {memberAwards.length > 0 && (
+                            <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                              {memberAwards.slice(0, 5).map((aw) =>
+                                aw.medalKind === 'ai_medal' && aw.medalImageUrl ? (
+                                  <img
+                                    key={aw.id}
+                                    src={aw.medalImageUrl}
+                                    alt={aw.medalName}
+                                    title={`${aw.medalName}: ${aw.reason}`}
+                                    className="w-7 h-7 object-contain bg-transparent drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)]"
+                                  />
+                                ) : (
+                                  <span
+                                    key={aw.id}
+                                    title={`${aw.medalName}: ${aw.reason}`}
+                                    className="material-symbols-outlined material-symbols-filled text-[18px]"
+                                    style={{ color: aw.medalAccent || '#E8B84B' }}
+                                  >
+                                    {aw.medalIcon || 'star'}
+                                  </span>
+                                )
+                              )}
+                              {memberAwards.length > 5 && (
+                                <span className="text-[10px] font-mono text-soft-lilac">
+                                  +{memberAwards.length - 5}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         {isPending && (
-                          <span className="text-[11px] font-label font-medium text-primary-soft">
-                            Pendiente de aprobación
+                          <span className="text-[11px] font-label font-medium text-primary-soft mr-1">
+                            Pendiente
                           </span>
                         )}
                         {isAdmin && !isEditing && (
-                          <button
-                            type="button"
-                            onClick={() => startEditingMember(member)}
-                            className="px-3.5 py-1.5 rounded-full bg-surface-container-high border border-outline-variant text-[12px] font-label text-on-surface hover:border-sage-green transition-colors whitespace-nowrap"
-                          >
-                            Asignar rol / rango
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onOpenGrantMedalForMember(member.uid)}
+                              title={`Otorgar medalla a ${member.displayName}`}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-surface-container-high border border-outline-variant text-[12px] font-label text-[#E8B84B] hover:border-[#E8B84B] transition-colors whitespace-nowrap"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">
+                                workspace_premium
+                              </span>
+                              <span>Medalla</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => startEditingMember(member)}
+                              className="px-3 py-1.5 rounded-full bg-surface-container-high border border-outline-variant text-[12px] font-label text-on-surface hover:border-sage-green transition-colors whitespace-nowrap"
+                            >
+                              Rol / rango
+                            </button>
+                            {onDeleteMember &&
+                              member.id !== 'lic_dhylana_cespedes' &&
+                              member.uid !== currentUserId && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteMember(member.id)}
+                                  title="Quitar del directorio"
+                                  aria-label={`Quitar a ${member.displayName}`}
+                                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-container-high text-soft-lilac hover:text-error border border-outline-variant"
+                                >
+                                  <span className="material-symbols-outlined text-[16px]">
+                                    delete
+                                  </span>
+                                </button>
+                              )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -457,7 +555,7 @@ export function AdminTeamRolesModal({
                               onChange={(e) => setEditIsAdmin(e.target.checked)}
                               className="rounded border-outline-variant bg-surface text-secondary focus:ring-0"
                             />
-                            <span>Permisos de Coordinación General (crear roles y asignar)</span>
+                            <span>Permisos de Coordinación General</span>
                           </label>
                         </div>
 
@@ -486,18 +584,18 @@ export function AdminTeamRolesModal({
             </div>
           )}
 
-          {/* TAB 2: INVITE / PRE-AUTHORIZE PERSON (including Lic. Dhylana's real Google email) */}
+          {/* TAB 2: ADD PERSON MANUALLY (@sps.ed.cr) */}
           {isAdmin && activeTab === 'invite' && (
             <div className="flex flex-col gap-5">
               <form
-                onSubmit={handleInviteSubmit}
+                onSubmit={handleAddManualSubmit}
                 className="rounded-[20px] bg-surface-container border border-outline-variant p-4 flex flex-col gap-3"
               >
                 <p className="font-title text-[14px] font-medium">
-                  Pre-autorizar correo con rol y rango
+                  Agregar integrante manualmente (cuenta Google {INSTITUTIONAL_DOMAIN})
                 </p>
                 <p className="text-[12px] text-soft-lilac">
-                  Agrega el correo de Lic. Dhylana Céspedes (marcando Coordinación General) o de cualquier miembro del equipo. Al crear su cuenta con Google entrará con su rol asignado al instante.
+                  La persona aparecerá de inmediato en el directorio para asignarle tareas y medallas. Cuando inicie sesión con su cuenta de Google institucional <strong className="text-on-surface">{INSTITUTIONAL_DOMAIN}</strong>, heredará automáticamente su rol y rango.
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -506,33 +604,42 @@ export function AdminTeamRolesModal({
                     <input
                       type="text"
                       required
-                      value={inviteName}
-                      onChange={(e) => setInviteName(e.target.value)}
-                      placeholder="Ej. Lic. Dhylana Céspedes"
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      placeholder="Ej. Prof. Ana Morales"
                       className="rounded-[14px] bg-surface-container-high border border-outline-variant px-3.5 py-2 text-[13px] text-on-surface focus:border-sage-green focus:outline-none"
                     />
                   </div>
 
                   <div className="flex flex-col gap-1">
-                    <label className="text-[11px] font-label text-soft-lilac">Correo electrónico (Google)</label>
-                    <input
-                      type="email"
-                      required
-                      value={inviteEmail}
-                      onChange={(e) => setInviteEmail(e.target.value)}
-                      placeholder="correo@gmail.com"
-                      className="rounded-[14px] bg-surface-container-high border border-outline-variant px-3.5 py-2 text-[13px] text-on-surface focus:border-sage-green focus:outline-none"
-                    />
+                    <label className="text-[11px] font-label text-soft-lilac">
+                      Correo institucional ({INSTITUTIONAL_DOMAIN})
+                    </label>
+                    <div className="flex items-center rounded-[14px] bg-surface-container-high border border-outline-variant focus-within:border-sage-green overflow-hidden">
+                      <input
+                        type="text"
+                        required
+                        value={newEmailInput}
+                        onChange={(e) => setNewEmailInput(e.target.value)}
+                        placeholder="usuario"
+                        className="flex-1 min-w-0 bg-transparent px-3.5 py-2 text-[13px] text-on-surface focus:outline-none"
+                      />
+                      {!newEmailInput.includes('@') && (
+                        <span className="pr-3 text-[12px] font-mono text-sage-green shrink-0">
+                          {INSTITUTIONAL_DOMAIN}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-col gap-1">
                     <label className="text-[11px] font-label text-soft-lilac">Rol</label>
                     <select
-                      value={inviteRoleId}
+                      value={newRoleId}
                       onChange={(e) => {
-                        setInviteRoleId(e.target.value);
+                        setNewRoleId(e.target.value);
                         const found = roles.find((r) => r.id === e.target.value);
-                        if (found) setInviteRank(found.rank);
+                        if (found) setNewRank(found.rank);
                       }}
                       className="rounded-[14px] bg-surface-container-high border border-outline-variant px-3.5 py-2 text-[13px] text-on-surface focus:border-sage-green focus:outline-none"
                     >
@@ -549,22 +656,43 @@ export function AdminTeamRolesModal({
                     <input
                       type="text"
                       required
-                      value={inviteRank}
-                      onChange={(e) => setInviteRank(e.target.value)}
+                      value={newRank}
+                      onChange={(e) => setNewRank(e.target.value)}
                       list="suggested-ranks-list"
                       className="rounded-[14px] bg-surface-container-high border border-outline-variant px-3.5 py-2 text-[13px] text-on-surface focus:border-sage-green focus:outline-none"
                     />
                   </div>
                 </div>
 
+                {/* Optional initial avatar */}
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Avatar
+                    name={newName || 'Nuevo'}
+                    photoURL={newPhotoURL}
+                    sizeClass="w-10 h-10"
+                    borderClass="border border-soft-lilac"
+                  />
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high border border-outline-variant text-[12px] font-label text-soft-lilac hover:text-on-surface">
+                    <span className="material-symbols-outlined text-[15px]">photo_camera</span>
+                    <span>{newPhotoURL ? 'Cambiar foto' : 'Foto opcional'}</span>
+                    <input
+                      ref={newMemberFileRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleNewMemberPhotoChange}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
                 <label className="inline-flex items-center gap-2 text-[12px] text-sage-green cursor-pointer pt-1">
                   <input
                     type="checkbox"
-                    checked={inviteIsAdmin}
-                    onChange={(e) => setInviteIsAdmin(e.target.checked)}
+                    checked={newIsAdmin}
+                    onChange={(e) => setNewIsAdmin(e.target.checked)}
                     className="rounded border-outline-variant bg-surface text-secondary focus:ring-0"
                   />
-                  <span>Conceder permisos de Coordinación General (puede crear roles y asignar tareas)</span>
+                  <span>Conceder permisos de Coordinación General (crear roles, medallas y tareas)</span>
                 </label>
 
                 <div className="flex justify-end pt-1">
@@ -573,22 +701,17 @@ export function AdminTeamRolesModal({
                     disabled={busy}
                     className="px-5 py-2 rounded-full bg-secondary text-on-secondary text-[13px] font-label font-medium hover:bg-primary-soft transition-colors disabled:opacity-60"
                   >
-                    Agregar al equipo
+                    Agregar persona al equipo
                   </button>
                 </div>
               </form>
 
-              {/* Active invitations list */}
-              <div className="flex flex-col gap-2">
-                <h3 className="font-label text-[12px] text-soft-lilac">
-                  Correos pre-autorizados ({invitations.length})
-                </h3>
-                {invitations.length === 0 ? (
-                  <p className="text-[12px] text-outline">
-                    Aún no hay correos pre-autorizados. Puedes agregar personas arriba o aprobarlas en "Cuentas y Miembros" en cuanto creen su cuenta.
-                  </p>
-                ) : (
-                  invitations.map((inv) => (
+              {invitations.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <h3 className="font-label text-[12px] text-soft-lilac">
+                    Correos {INSTITUTIONAL_DOMAIN} pre-autorizados ({invitations.length})
+                  </h3>
+                  {invitations.map((inv) => (
                     <div
                       key={inv.id}
                       className="rounded-[16px] bg-surface-container border border-outline-variant px-4 py-3 flex items-center justify-between gap-3"
@@ -606,15 +729,15 @@ export function AdminTeamRolesModal({
                       <button
                         type="button"
                         onClick={() => onDeleteInvitation(inv.email, inv.isAdmin)}
-                        aria-label={`Eliminar invitación de ${inv.displayName}`}
+                        aria-label={`Eliminar pre-autorización de ${inv.displayName}`}
                         className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-container-high text-soft-lilac hover:text-error transition-colors shrink-0"
                       >
                         <span className="material-symbols-outlined text-[18px]">delete</span>
                       </button>
                     </div>
-                  ))
-                )}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

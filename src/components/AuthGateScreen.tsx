@@ -96,7 +96,7 @@ export function AuthGateScreen({
         {mode === 'signin' && (
           <>
             <p className="font-body text-[13px] leading-[21px] text-soft-lilac text-pretty">
-              Inicia sesión con tu cuenta de Google para acceder al tablero de tareas, chat global en tiempo real, visualización de imágenes y preferencias personales en Mi Perfil.
+              Inicia sesión con tu cuenta institucional de Google (<strong className="text-on-surface">@sps.ed.cr</strong>) para acceder al tablero de tareas, medallas, chat global en tiempo real y preferencias personales en Mi Perfil.
             </p>
 
             {authError && (
@@ -115,7 +115,7 @@ export function AuthGateScreen({
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                   login
                 </span>
-                <span>{signingIn ? 'Conectando...' : 'Iniciar sesión con Google'}</span>
+                <span>{signingIn ? 'Conectando...' : 'Iniciar sesión con @sps.ed.cr'}</span>
               </button>
 
               <PWAInstallButton />

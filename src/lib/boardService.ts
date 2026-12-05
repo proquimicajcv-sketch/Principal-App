@@ -4,10 +4,13 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   increment,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -212,6 +215,7 @@ async function seedWorkspaceIfEmpty(user: User): Promise<void> {
     pinnedAnnouncement: INITIAL_PINNED_ANNOUNCEMENT,
     coordinatorName: GENERAL_COORDINATOR_NAME,
     coordinatorTitle: GENERAL_COORDINATOR_TITLE,
+    directorPin: '1111',
     seeded: true,
     updatedBy: user.uid,
     updatedAt: serverTimestamp(),
@@ -389,6 +393,19 @@ export async function updatePinnedAnnouncement(text: string, uid: string): Promi
   try {
     await updateDoc(doc(db, 'config', 'board'), {
       pinnedAnnouncement: text.trim().slice(0, 500),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateDirectorPinInFirestore(newPin: string, uid: string): Promise<void> {
+  const path = 'config/board';
+  try {
+    await updateDoc(doc(db, 'config', 'board'), {
+      directorPin: newPin.trim().slice(0, 24),
       updatedBy: uid,
       updatedAt: serverTimestamp(),
     });
@@ -616,6 +633,8 @@ export async function createTaskInFirestore(payload: {
   icon: string;
   assignees: string[];
   imageUrl: string;
+  dueDate?: string;
+  dueTime?: string;
   createdBy: string;
 }): Promise<string> {
   const id = `t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -630,30 +649,35 @@ export async function createTaskInFirestore(payload: {
           ? 45
           : 15;
 
+  const docData: Record<string, unknown> = {
+    workspaceId: WORKSPACE_ID,
+    column: payload.column,
+    title: payload.title.trim().slice(0, 140),
+    subtitle: (payload.subtitle.trim() || 'Nueva gestión asignada').slice(0, 160),
+    department: (payload.department.trim() || 'Dirección Secundaria').slice(0, 120),
+    icon: payload.icon.slice(0, 40),
+    progress: defaultProgress,
+    assignees: payload.assignees.slice(0, 10),
+    description: (
+      payload.description.trim() || 'Tarea creada desde el tablero de coordinación orgánica.'
+    ).slice(0, 2000),
+    milestones: [
+      { id: `m_${Date.now()}_1`, label: 'Definir alcance y responsables', done: true },
+      { id: `m_${Date.now()}_2`, label: 'Revisar avances con Dirección', done: false },
+    ],
+    attachments: [],
+    imageUrl: payload.imageUrl.trim().slice(0, 220000),
+    commentCount: 0,
+    createdBy: payload.createdBy,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (payload.dueDate) docData.dueDate = payload.dueDate.trim().slice(0, 20);
+  if (payload.dueTime) docData.dueTime = payload.dueTime.trim().slice(0, 10);
+
   try {
-    await setDoc(doc(db, 'tasks', id), {
-      workspaceId: WORKSPACE_ID,
-      column: payload.column,
-      title: payload.title.trim().slice(0, 140),
-      subtitle: (payload.subtitle.trim() || 'Nueva gestión asignada').slice(0, 160),
-      department: (payload.department.trim() || 'Dirección Secundaria').slice(0, 120),
-      icon: payload.icon.slice(0, 40),
-      progress: defaultProgress,
-      assignees: payload.assignees.slice(0, 10),
-      description: (
-        payload.description.trim() || 'Tarea creada desde el tablero de coordinación orgánica.'
-      ).slice(0, 2000),
-      milestones: [
-        { id: `m_${Date.now()}_1`, label: 'Definir alcance y responsables', done: true },
-        { id: `m_${Date.now()}_2`, label: 'Revisar avances con Dirección', done: false },
-      ],
-      attachments: [],
-      imageUrl: payload.imageUrl.trim().slice(0, 220000),
-      commentCount: 0,
-      createdBy: payload.createdBy,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'tasks', id), docData);
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -782,11 +806,180 @@ export async function sendTaskThreadMessage(payload: {
   }
 }
 
+export async function addManualMemberInFirestore(payload: {
+  displayName: string;
+  email: string;
+  roleId: string;
+  roleName: string;
+  rank: string;
+  isAdmin: boolean;
+  photoURL?: string;
+  createdBy: string;
+}): Promise<string> {
+  const email = payload.email.trim().toLowerCase();
+  const memberId = `mem_${sanitizeId(payload.displayName) || 'docente'}_${Date.now().toString(36)}`;
+  const batch = writeBatch(db);
+
+  batch.set(doc(db, 'members', memberId), {
+    workspaceId: WORKSPACE_ID,
+    uid: memberId,
+    displayName: payload.displayName.trim().slice(0, 120),
+    photoURL: (payload.photoURL || '').slice(0, 220000),
+    roleId: payload.roleId.slice(0, 128),
+    roleName: payload.roleName.slice(0, 60),
+    rank: payload.rank.trim().slice(0, 60),
+    handle: buildHandle(payload.displayName),
+    isAdmin: payload.isAdmin,
+    status: 'active',
+    themePreset: 'lavanda',
+    floralIntensity: 'medium',
+    bubbleColor: 'sage',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  if (email) {
+    batch.set(doc(db, 'memberPrivate', memberId), {
+      workspaceId: WORKSPACE_ID,
+      uid: memberId,
+      email,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.set(doc(db, 'invitations', email), {
+      workspaceId: WORKSPACE_ID,
+      email,
+      displayName: payload.displayName.trim().slice(0, 120),
+      roleId: payload.roleId,
+      roleName: payload.roleName.slice(0, 60),
+      rank: payload.rank.trim().slice(0, 60),
+      isAdmin: payload.isAdmin,
+      createdBy: payload.createdBy,
+      createdAt: serverTimestamp(),
+    });
+
+    if (payload.isAdmin) {
+      batch.set(doc(db, 'adminEmails', email), {
+        workspaceId: WORKSPACE_ID,
+        email,
+        displayName: payload.displayName.trim().slice(0, 120),
+        grantedBy: payload.createdBy,
+        createdAt: serverTimestamp(),
+      });
+    }
+  }
+
+  try {
+    await batch.commit();
+    return memberId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `members/${memberId}`);
+  }
+}
+
+export async function createCustomMedalInFirestore(payload: {
+  name: string;
+  subtitle: string;
+  imageUrl: string;
+  createdBy: string;
+}): Promise<string> {
+  const id = `medal_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+  try {
+    await setDoc(doc(db, 'medals', id), {
+      workspaceId: WORKSPACE_ID,
+      name: payload.name.trim().slice(0, 80),
+      subtitle: payload.subtitle.trim().slice(0, 160),
+      kind: 'ai_medal',
+      imageUrl: payload.imageUrl.trim().slice(0, 220000),
+      createdBy: payload.createdBy,
+      createdAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `medals/${id}`);
+  }
+}
+
+export async function grantMedalAwardInFirestore(payload: {
+  recipientId: string;
+  recipientName: string;
+  medalId: string;
+  medalName: string;
+  medalKind: 'ai_medal' | 'icon';
+  medalImageUrl: string;
+  medalIcon: string;
+  medalAccent: string;
+  reason: string;
+  awardedBy: MemberProfile;
+  postToGlobalChat: boolean;
+}): Promise<void> {
+  const awardId = `aw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+  const batch = writeBatch(db);
+
+  batch.set(doc(db, 'awards', awardId), {
+    workspaceId: WORKSPACE_ID,
+    recipientId: payload.recipientId,
+    recipientName: payload.recipientName.slice(0, 120),
+    medalId: payload.medalId.slice(0, 128),
+    medalName: payload.medalName.slice(0, 120),
+    medalKind: payload.medalKind,
+    medalImageUrl: payload.medalImageUrl.slice(0, 220000),
+    medalIcon: payload.medalIcon.slice(0, 40),
+    medalAccent: payload.medalAccent.slice(0, 24),
+    reason: payload.reason.trim().slice(0, 400),
+    awardedById: payload.awardedBy.uid,
+    awardedByName: payload.awardedBy.displayName.slice(0, 120),
+    createdAt: serverTimestamp(),
+  });
+
+  if (payload.postToGlobalChat) {
+    const msgId = `gm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const shortPhoto =
+      payload.awardedBy.photoURL.length <= 1000 ? payload.awardedBy.photoURL : '';
+    batch.set(doc(db, 'globalMessages', msgId), {
+      workspaceId: WORKSPACE_ID,
+      authorId: payload.awardedBy.uid,
+      authorName: payload.awardedBy.displayName.slice(0, 120),
+      authorRole: payload.awardedBy.roleName.slice(0, 60),
+      authorPhoto: shortPhoto,
+      text: (
+        payload.reason.trim() ||
+        `Reconocimiento "${payload.medalName}" otorgado a ${payload.recipientName}.`
+      ).slice(0, 2000),
+      imageUrl: '',
+      imageAlt: '',
+      medalId: payload.medalId.slice(0, 128),
+      medalName: payload.medalName.slice(0, 120),
+      medalKind: payload.medalKind,
+      medalImageUrl: payload.medalImageUrl.slice(0, 220000),
+      medalIcon: payload.medalIcon.slice(0, 40),
+      medalAccent: payload.medalAccent.slice(0, 24),
+      medalRecipientName: payload.recipientName.slice(0, 120),
+      type: payload.awardedBy.isAdmin ? 'sage' : 'lilac',
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `awards/${awardId}`);
+  }
+}
+
 export async function sendGlobalChatMessage(payload: {
   author: MemberProfile;
   text: string;
   imageUrl?: string;
   imageAlt?: string;
+  medalId?: string;
+  medalName?: string;
+  medalKind?: 'ai_medal' | 'icon';
+  medalImageUrl?: string;
+  medalIcon?: string;
+  medalAccent?: string;
+  medalRecipientName?: string;
   pinAsAnnouncement?: boolean;
 }): Promise<void> {
   const msgId = `gm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -794,24 +987,121 @@ export async function sendGlobalChatMessage(payload: {
   const shortPhoto =
     payload.author.photoURL.length <= 1000 ? payload.author.photoURL : '';
 
+  const docData: Record<string, unknown> = {
+    workspaceId: WORKSPACE_ID,
+    authorId: payload.author.uid,
+    authorName: payload.author.displayName.slice(0, 120),
+    authorRole: payload.author.roleName.slice(0, 60),
+    authorPhoto: shortPhoto,
+    text: payload.text.trim().slice(0, 2000),
+    imageUrl: (payload.imageUrl || '').trim().slice(0, 220000),
+    imageAlt: (payload.imageAlt || '').trim().slice(0, 160),
+    type: payload.author.isAdmin ? 'sage' : 'lilac',
+    createdAt: serverTimestamp(),
+  };
+
+  if (payload.medalId) {
+    docData.medalId = payload.medalId.slice(0, 128);
+    docData.medalName = (payload.medalName || '').slice(0, 120);
+    docData.medalKind = payload.medalKind || 'ai_medal';
+    docData.medalImageUrl = (payload.medalImageUrl || '').slice(0, 220000);
+    docData.medalIcon = (payload.medalIcon || '').slice(0, 40);
+    docData.medalAccent = (payload.medalAccent || '').slice(0, 24);
+    docData.medalRecipientName = (payload.medalRecipientName || '').slice(0, 120);
+  }
+
   try {
-    await setDoc(doc(db, 'globalMessages', msgId), {
-      workspaceId: WORKSPACE_ID,
-      authorId: payload.author.uid,
-      authorName: payload.author.displayName.slice(0, 120),
-      authorRole: payload.author.roleName.slice(0, 60),
-      authorPhoto: shortPhoto,
-      text: payload.text.trim().slice(0, 2000),
-      imageUrl: (payload.imageUrl || '').trim().slice(0, 220000),
-      imageAlt: (payload.imageAlt || '').trim().slice(0, 160),
-      type: payload.author.isAdmin ? 'sage' : 'lilac',
-      createdAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'globalMessages', msgId), docData);
 
     if (payload.pinAsAnnouncement && payload.author.isAdmin && payload.text.trim()) {
       await updatePinnedAnnouncement(payload.text.trim(), payload.author.uid);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function editTaskThreadMessageInFirestore(
+  taskId: string,
+  messageId: string,
+  newText: string
+): Promise<void> {
+  const path = `tasks/${taskId}/messages/${messageId}`;
+  try {
+    await updateDoc(doc(db, 'tasks', taskId, 'messages', messageId), {
+      text: newText.trim().slice(0, 2000),
+      edited: true,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTaskThreadMessageInFirestore(
+  taskId: string,
+  messageId: string
+): Promise<void> {
+  const path = `tasks/${taskId}/messages/${messageId}`;
+  try {
+    await deleteDoc(doc(db, 'tasks', taskId, 'messages', messageId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function clearTaskThreadInFirestore(taskId: string): Promise<void> {
+  const path = `tasks/${taskId}/messages`;
+  try {
+    const q = query(
+      collection(db, 'tasks', taskId, 'messages'),
+      where('workspaceId', '==', WORKSPACE_ID)
+    );
+    const snap = await getDocs(q);
+    const batch = writeBatch(db);
+    snap.docs.forEach((d) => batch.delete(d.ref));
+    batch.update(doc(db, 'tasks', taskId), {
+      commentCount: 0,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function editGlobalChatMessageInFirestore(
+  messageId: string,
+  newText: string
+): Promise<void> {
+  const path = `globalMessages/${messageId}`;
+  try {
+    await updateDoc(doc(db, 'globalMessages', messageId), {
+      text: newText.trim().slice(0, 2000),
+      edited: true,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteGlobalChatMessageInFirestore(messageId: string): Promise<void> {
+  const path = `globalMessages/${messageId}`;
+  try {
+    await deleteDoc(doc(db, 'globalMessages', messageId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function clearGlobalChatInFirestore(): Promise<void> {
+  const path = 'globalMessages';
+  try {
+    const q = query(collection(db, 'globalMessages'), where('workspaceId', '==', WORKSPACE_ID));
+    const snap = await getDocs(q);
+    const batch = writeBatch(db);
+    snap.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

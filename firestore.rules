@@ -73,11 +73,12 @@ service cloud.firestore {
     // ====================
     function isValidBoardConfig(data) {
       return data.keys().hasAll(['workspaceId', 'pinnedAnnouncement', 'coordinatorName', 'coordinatorTitle', 'seeded', 'updatedBy', 'updatedAt']) &&
-        data.keys().hasOnly(['workspaceId', 'pinnedAnnouncement', 'coordinatorName', 'coordinatorTitle', 'seeded', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'pinnedAnnouncement', 'coordinatorName', 'coordinatorTitle', 'directorPin', 'seeded', 'updatedBy', 'updatedAt']) &&
         isWorkspaceDoc(data) &&
         data.pinnedAnnouncement is string && data.pinnedAnnouncement.size() <= 500 &&
         data.coordinatorName is string && data.coordinatorName.size() >= 1 && data.coordinatorName.size() <= 120 &&
         data.coordinatorTitle is string && data.coordinatorTitle.size() >= 1 && data.coordinatorTitle.size() <= 120 &&
+        (!('directorPin' in data) || (data.directorPin is string && data.directorPin.size() >= 4 && data.directorPin.size() <= 24)) &&
         data.seeded is bool &&
         data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128 &&
         data.updatedAt == request.time;
@@ -177,7 +178,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'workspaceId', 'column', 'title', 'subtitle', 'department', 'icon',
           'progress', 'assignees', 'description', 'milestones', 'attachments',
-          'imageUrl', 'commentCount', 'createdBy', 'createdAt', 'updatedAt'
+          'imageUrl', 'commentCount', 'createdBy', 'createdAt', 'updatedAt',
+          'dueDate', 'dueTime'
         ]) &&
         isWorkspaceDoc(data) &&
         data.column in ['pendientes', 'gestion', 'validar', 'resuelto'] &&
@@ -195,6 +197,8 @@ service cloud.firestore {
         (data.attachments.size() == 0 || data.attachments[0] is map) &&
         data.imageUrl is string && data.imageUrl.size() <= 220000 &&
         data.commentCount is number && data.commentCount >= 0 && data.commentCount <= 10000 &&
+        (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 20)) &&
+        (!('dueTime' in data) || (data.dueTime is string && data.dueTime.size() <= 10)) &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -207,11 +211,11 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'workspaceId', 'taskId', 'authorId', 'authorName', 'authorRole',
-          'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'attachment', 'createdAt'
+          'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'attachment', 'createdAt', 'edited'
         ]) &&
         isWorkspaceDoc(data) &&
         data.taskId is string && data.taskId == taskId &&
-        data.authorId is string && data.authorId == request.auth.uid && data.authorId.size() <= 128 &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
         data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
         data.authorRole is string && data.authorRole.size() >= 1 && data.authorRole.size() <= 60 &&
         data.authorPhoto is string && data.authorPhoto.size() <= 1000 &&
@@ -219,8 +223,9 @@ service cloud.firestore {
         data.imageUrl is string && data.imageUrl.size() <= 220000 &&
         data.imageAlt is string && data.imageAlt.size() <= 160 &&
         data.attachment is string && data.attachment.size() <= 160 &&
+        (!('edited' in data) || data.edited is bool) &&
         (data.text.size() > 0 || data.imageUrl.size() > 0 || data.attachment.size() > 0) &&
-        data.createdAt == request.time;
+        data.createdAt is timestamp;
     }
 
     function isValidGlobalMessage(data) {
@@ -230,18 +235,65 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'workspaceId', 'authorId', 'authorName', 'authorRole',
-          'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'type', 'createdAt'
+          'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'type', 'createdAt', 'edited',
+          'medalId', 'medalName', 'medalKind', 'medalImageUrl', 'medalIcon', 'medalAccent', 'medalRecipientName'
         ]) &&
         isWorkspaceDoc(data) &&
-        data.authorId is string && data.authorId == request.auth.uid && data.authorId.size() <= 128 &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
         data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
         data.authorRole is string && data.authorRole.size() >= 1 && data.authorRole.size() <= 60 &&
         data.authorPhoto is string && data.authorPhoto.size() <= 1000 &&
         data.text is string && data.text.size() <= 2000 &&
         data.imageUrl is string && data.imageUrl.size() <= 220000 &&
         data.imageAlt is string && data.imageAlt.size() <= 160 &&
+        (!('edited' in data) || data.edited is bool) &&
+        (!('medalId' in data) || (data.medalId is string && data.medalId.size() <= 128)) &&
+        (!('medalName' in data) || (data.medalName is string && data.medalName.size() <= 120)) &&
+        (!('medalKind' in data) || data.medalKind in ['ai_medal', 'icon']) &&
+        (!('medalImageUrl' in data) || (data.medalImageUrl is string && data.medalImageUrl.size() <= 220000)) &&
+        (!('medalIcon' in data) || (data.medalIcon is string && data.medalIcon.size() <= 40)) &&
+        (!('medalAccent' in data) || (data.medalAccent is string && data.medalAccent.size() <= 24)) &&
+        (!('medalRecipientName' in data) || (data.medalRecipientName is string && data.medalRecipientName.size() <= 120)) &&
         data.type in ['sage', 'lilac'] &&
-        (data.text.size() > 0 || data.imageUrl.size() > 0) &&
+        (data.text.size() > 0 || data.imageUrl.size() > 0 || ('medalId' in data && data.medalId.size() > 0)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCustomMedal(data) {
+      return data.keys().hasAll(['workspaceId', 'name', 'subtitle', 'kind', 'imageUrl', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['workspaceId', 'name', 'subtitle', 'kind', 'imageUrl', 'icon', 'accentColor', 'createdBy', 'createdAt']) &&
+        isWorkspaceDoc(data) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.subtitle is string && data.subtitle.size() <= 160 &&
+        data.kind in ['ai_medal', 'icon'] &&
+        data.imageUrl is string && data.imageUrl.size() <= 220000 &&
+        data.createdBy is string && data.createdBy == request.auth.uid && data.createdBy.size() <= 128 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidMedalAward(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'recipientId', 'recipientName', 'medalId', 'medalName',
+          'medalKind', 'medalImageUrl', 'medalIcon', 'medalAccent', 'reason',
+          'awardedById', 'awardedByName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'recipientId', 'recipientName', 'medalId', 'medalName',
+          'medalKind', 'medalImageUrl', 'medalIcon', 'medalAccent', 'reason',
+          'awardedById', 'awardedByName', 'createdAt'
+        ]) &&
+        isWorkspaceDoc(data) &&
+        data.recipientId is string && data.recipientId.size() >= 1 && data.recipientId.size() <= 128 &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 120 &&
+        data.medalId is string && data.medalId.size() >= 1 && data.medalId.size() <= 128 &&
+        data.medalName is string && data.medalName.size() >= 1 && data.medalName.size() <= 120 &&
+        data.medalKind in ['ai_medal', 'icon'] &&
+        data.medalImageUrl is string && data.medalImageUrl.size() <= 220000 &&
+        data.medalIcon is string && data.medalIcon.size() <= 40 &&
+        data.medalAccent is string && data.medalAccent.size() <= 24 &&
+        data.reason is string && data.reason.size() <= 400 &&
+        data.awardedById is string && data.awardedById == request.auth.uid && data.awardedById.size() <= 128 &&
+        data.awardedByName is string && data.awardedByName.size() >= 1 && data.awardedByName.size() <= 120 &&
         data.createdAt == request.time;
     }
 
@@ -259,7 +311,7 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(configId) && isActiveMember();
       allow create: if isVerifiedUser() && isValidId(configId) && isValidBoardConfig(incoming()) && isAdmin();
       allow update: if isVerifiedUser() && isValidId(configId) && isValidBoardConfig(incoming()) && isAdmin() &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['pinnedAnnouncement', 'coordinatorName', 'coordinatorTitle', 'seeded', 'updatedBy', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['pinnedAnnouncement', 'coordinatorName', 'coordinatorTitle', 'directorPin', 'seeded', 'updatedBy', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -412,7 +464,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'column', 'title', 'subtitle', 'department', 'icon', 'progress',
               'assignees', 'description', 'milestones', 'attachments', 'imageUrl',
-              'commentCount', 'updatedAt'
+              'dueDate', 'dueTime', 'commentCount', 'updatedAt'
             ])
           ) ||
           // Tier 2a: Active members can update progress, stage, milestones, attachments, or image on active tasks
@@ -443,9 +495,16 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/tasks/$(taskId));
         allow create: if isVerifiedUser() && isValidId(taskId) && isValidId(messageId) &&
           isValidTaskMessage(incoming(), taskId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
           isActiveMember() &&
           exists(/databases/$(database)/documents/tasks/$(taskId));
-        allow update: if false;
+        allow update: if isVerifiedUser() && isValidId(taskId) && isValidId(messageId) &&
+          isValidTaskMessage(incoming(), taskId) &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['text', 'edited']) &&
+          isAdmin();
         allow delete: if isVerifiedUser() && isValidId(taskId) && isValidId(messageId) && isAdmin();
       }
     }
@@ -456,9 +515,34 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && isWorkspaceDoc(resource.data) && isActiveMember();
       allow create: if isVerifiedUser() && isValidId(messageId) &&
         isValidGlobalMessage(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
         isActiveMember();
-      allow update: if false;
+      allow update: if isVerifiedUser() && isValidId(messageId) &&
+        isValidGlobalMessage(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'edited']) &&
+        isAdmin();
       allow delete: if isVerifiedUser() && isValidId(messageId) && isAdmin();
+    }
+
+    // 11. Custom AI Medals Gallery (Admin-managed)
+    match /medals/{medalId} {
+      allow get: if isVerifiedUser() && isValidId(medalId) && isActiveMember();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(resource.data) && isActiveMember();
+      allow create: if isVerifiedUser() && isValidId(medalId) && isValidCustomMedal(incoming()) && isAdmin();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(medalId) && isAdmin();
+    }
+
+    // 12. Recognition Awards Granted by Director / Admins
+    match /awards/{awardId} {
+      allow get: if isVerifiedUser() && isValidId(awardId) && isActiveMember();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(resource.data) && isActiveMember();
+      allow create: if isVerifiedUser() && isValidId(awardId) && isValidMedalAward(incoming()) && isAdmin();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(awardId) && isAdmin();
     }
   }
 }

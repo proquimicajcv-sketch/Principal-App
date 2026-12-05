@@ -7,6 +7,7 @@ import { Avatar } from './Avatar';
 interface NewTaskModalProps {
   open: boolean;
   defaultColumn: ColumnId;
+  defaultDate?: string;
   currentUserId: string;
   members: MemberProfile[];
   roles: RoleItem[];
@@ -20,12 +21,15 @@ interface NewTaskModalProps {
     icon: string;
     assignees: string[];
     imageUrl: string;
+    dueDate?: string;
+    dueTime?: string;
   }) => Promise<void>;
 }
 
 export function NewTaskModal({
   open,
   defaultColumn,
+  defaultDate = '2026-12-04',
   currentUserId,
   members,
   roles,
@@ -40,15 +44,20 @@ export function NewTaskModal({
   const [icon, setIcon] = useState('spa');
   const [assignees, setAssignees] = useState<string[]>([currentUserId]);
   const [imageUrl, setImageUrl] = useState('');
+  const [dueDate, setDueDate] = useState(defaultDate);
+  const [dueTime, setDueTime] = useState('10:00');
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setColumn(defaultColumn);
-    if (open && assignees.length === 0 && currentUserId) {
-      setAssignees([currentUserId]);
+    if (open) {
+      setDueDate(defaultDate);
+      if (assignees.length === 0 && currentUserId) {
+        setAssignees([currentUserId]);
+      }
     }
-  }, [defaultColumn, open, currentUserId, assignees.length]);
+  }, [defaultColumn, defaultDate, open, currentUserId, assignees.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -94,6 +103,8 @@ export function NewTaskModal({
         icon,
         assignees,
         imageUrl: imageUrl.trim(),
+        dueDate: dueDate.trim() || undefined,
+        dueTime: dueTime.trim() || undefined,
       });
       setTitle('');
       setSubtitle('');
@@ -191,6 +202,34 @@ export function NewTaskModal({
                   </option>
                 ))}
               </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="new-task-due-date" className="font-label text-[11px] text-soft-lilac">
+                Fecha en Agenda Mensual
+              </label>
+              <input
+                id="new-task-due-date"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="rounded-[18px] bg-surface-container border border-outline-variant px-4 py-2 text-[13px] text-on-surface focus:border-sage-green focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="new-task-due-time" className="font-label text-[11px] text-soft-lilac">
+                Hora de entrega / sesión
+              </label>
+              <input
+                id="new-task-due-time"
+                type="time"
+                value={dueTime}
+                onChange={(e) => setDueTime(e.target.value)}
+                className="rounded-[18px] bg-surface-container border border-outline-variant px-4 py-2 text-[13px] text-on-surface focus:border-sage-green focus:outline-none"
+              />
             </div>
           </div>
 
