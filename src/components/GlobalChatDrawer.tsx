@@ -30,6 +30,10 @@ interface GlobalChatDrawerProps {
   membersById: Record<string, MemberProfile>;
   customMedals: MedalCatalogItem[];
   activeMemberCount: number;
+  soundEnabled: boolean;
+  browserNotifPermission: NotificationPermission | 'unsupported';
+  onToggleSound: () => void;
+  onRequestBrowserNotif: () => void;
   onClose: () => void;
   onSendMessage: (payload: {
     text: string;
@@ -69,6 +73,10 @@ export function GlobalChatDrawer({
   membersById,
   customMedals,
   activeMemberCount,
+  soundEnabled,
+  browserNotifPermission,
+  onToggleSound,
+  onRequestBrowserNotif,
   onClose,
   onSendMessage,
   onUpdatePinned,
@@ -238,6 +246,25 @@ export function GlobalChatDrawer({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleSound}
+              title={
+                soundEnabled
+                  ? 'Sonido y vibración de mensajes activos (clic para silenciar)'
+                  : 'Activar sonido y vibración de nuevos mensajes'
+              }
+              aria-label={soundEnabled ? 'Silenciar alertas del chat' : 'Activar alertas del chat'}
+              className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-colors ${
+                soundEnabled
+                  ? 'bg-secondary/25 text-sage-green border-sage-green/45 hover:bg-secondary/40'
+                  : 'bg-surface-container text-soft-lilac border-outline-variant hover:text-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                {soundEnabled ? 'notifications_active' : 'notifications_off'}
+              </span>
+            </button>
             {isDirector && directorUnlocked && (
               <button
                 type="button"
@@ -282,6 +309,21 @@ export function GlobalChatDrawer({
             </button>
           </div>
         </header>
+
+        {browserNotifPermission === 'default' && (
+          <div className="px-5 py-2 bg-secondary/15 border-b border-sage-green/30 flex items-center justify-between gap-2 shrink-0">
+            <p className="text-[11px] text-on-surface/90">
+              Activa avisos del navegador para recibir alertas incluso si cambias de pestaña.
+            </p>
+            <button
+              type="button"
+              onClick={onRequestBrowserNotif}
+              className="px-3 py-1 rounded-full bg-secondary text-on-secondary font-label text-[11px] font-medium hover:bg-primary-soft transition-colors whitespace-nowrap shrink-0"
+            >
+              Activar avisos
+            </button>
+          </div>
+        )}
 
         {confirmClearChat && isDirector && (
           <div className="px-5 py-2.5 bg-[#93000A]/35 border-b border-[#FFB4AB]/35 flex flex-wrap items-center justify-between gap-2 shrink-0">

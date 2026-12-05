@@ -9,11 +9,12 @@ import {
   where,
   type Timestamp,
 } from 'firebase/firestore';
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { AdminTeamRolesModal } from './components/AdminTeamRolesModal';
 import { AgendaSidebar } from './components/AgendaSidebar';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { Avatar } from './components/Avatar';
+import { ChatUnreadPopup } from './components/ChatUnreadPopup';
 import { DirectorPinModal } from './components/DirectorPinModal';
 import { GlobalChatDrawer } from './components/GlobalChatDrawer';
 import { ImageLightbox } from './components/ImageLightbox';
@@ -76,6 +77,16 @@ import {
   normalizeInstitutionalEmail,
   WORKSPACE_ID,
 } from './lib/firebase';
+import {
+  getBrowserNotificationPermission,
+  installAudioUnlockListeners,
+  loadChatSoundEnabled,
+  playChatNotificationChime,
+  requestBrowserNotificationPermission,
+  saveChatSoundEnabled,
+  showBrowserChatNotification,
+  triggerChatVibration,
+} from './lib/chatNotifications';
 import { handleFirestoreError, OperationType } from './lib/firestoreError';
 import {
   connectGoogleCalendar,
@@ -224,6 +235,20 @@ export default function App() {
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<ColumnId | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Real-time Chat Notification & Persistent Unread Alert State
+  const [chatSoundEnabled, setChatSoundEnabled] = useState<boolean>(() => loadChatSoundEnabled());
+  const [browserNotifPermission, setBrowserNotifPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => getBrowserNotificationPermission());
+  const [lastReadChatMs, setLastReadChatMs] = useState<number>(0);
+  const lastAlertedMsgIdRef = useRef<string | null>(null);
+  const chatReadReadyRef = useRef<boolean>(false);
+
+  // Unlock Web Audio API on first user gesture so live incoming chat chimes always play reliably
+  useEffect(() => {
+    return installAudioUnlockListeners();
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -781,6 +806,152 @@ export default function App() {
     () => awards.filter((a) => a.recipientId === activeProfile.uid),
     [awards, activeProfile.uid]
   );
+
+  // ====================
+  // Real-Time Unread Chat Tracking, Sound, Vibration & Persistent Alert
+  // ====================
+  const chatLastReadStorageKey = `secundaria_chat_last_read_v1_${activeProfile.uid}`;
+
+  // Load saved last-read timestamp for the active user
+  useEffect(() => {
+    chatReadReadyRef.current = false;
+    lastAlertedMsgIdRef.current = null;
+    try {
+      const saved = localStorage.getItem(chatLastReadStorageKey);
+      if (saved !== null) {
+        const parsed = Number(saved);
+        setLastReadChatMs(Number.isFinite(parsed) ? parsed : 0);
+      } else {
+        // Ignore only the initial seeded welcome note on first boot; any real teammate message stays unread!
+        const welcomeMs = globalMessages
+          .filter((m) => m.id === 'gm_welcome')
+          .reduce((max, m) => Math.max(max, m.createdAtMs || 0), 0);
+        setLastReadChatMs(welcomeMs);
+      }
+    } catch {
+      setLastReadChatMs(0);
+    }
+    chatReadReadyRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatLastReadStorageKey]);
+
+  const markGlobalChatAsRead = useCallback(() => {
+    const latestMs = globalMessages.reduce((max, m) => Math.max(max, m.createdAtMs || 0), 0);
+    const nextReadMs = Math.max(Date.now(), latestMs);
+    setLastReadChatMs(nextReadMs);
+    try {
+      localStorage.setItem(chatLastReadStorageKey, String(nextReadMs));
+    } catch {
+      // Ignore storage error
+    }
+  }, [globalMessages, chatLastReadStorageKey]);
+
+  // Mark messages as read automatically while the Chat Drawer is open and visible
+  useEffect(() => {
+    if (!chatOpen) return;
+    const syncIfVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        markGlobalChatAsRead();
+      }
+    };
+    syncIfVisible();
+    document.addEventListener('visibilitychange', syncIfVisible);
+    window.addEventListener('focus', syncIfVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', syncIfVisible);
+      window.removeEventListener('focus', syncIfVisible);
+    };
+  }, [chatOpen, globalMessages.length, markGlobalChatAsRead]);
+
+  // All unread messages from teammates (never counting one's own messages)
+  const unreadGlobalMessages = useMemo(() => {
+    return globalMessages.filter(
+      (m) =>
+        m.id !== 'gm_welcome' &&
+        m.authorId !== activeProfile.uid &&
+        (m.createdAtMs || 0) > lastReadChatMs
+    );
+  }, [globalMessages, activeProfile.uid, lastReadChatMs]);
+
+  const unreadChatCount = chatOpen ? 0 : unreadGlobalMessages.length;
+
+  const isLoggedInWorkspace = isFirebaseConnected || Boolean(localSessionMember);
+
+  // Trigger sound, vibration, and OS notification whenever a genuinely new unread message arrives
+  useEffect(() => {
+    if (!isLoggedInWorkspace || !chatReadReadyRef.current) return;
+    if (unreadGlobalMessages.length === 0) return;
+
+    const latest = unreadGlobalMessages[unreadGlobalMessages.length - 1];
+    if (!latest || latest.id === lastAlertedMsgIdRef.current) return;
+
+    const isHidden =
+      typeof document !== 'undefined' && document.visibilityState !== 'visible';
+    if (chatOpen && !isHidden) return;
+
+    lastAlertedMsgIdRef.current = latest.id;
+
+    if (chatSoundEnabled) {
+      playChatNotificationChime();
+      triggerChatVibration();
+    }
+
+    if (browserNotifPermission === 'granted') {
+      const preview =
+        latest.text?.trim() ||
+        (latest.medalName
+          ? `Envió reconocimiento: ${latest.medalName}`
+          : latest.imageUrl
+            ? 'Compartió una imagen en el chat.'
+            : 'Nuevo mensaje en el Canal de Coordinación.');
+      showBrowserChatNotification({
+        senderName: latest.authorName,
+        body: preview,
+        onClick: () => setChatOpen(true),
+      });
+    }
+  }, [
+    isLoggedInWorkspace,
+    unreadGlobalMessages,
+    chatOpen,
+    chatSoundEnabled,
+    browserNotifPermission,
+  ]);
+
+  // Keep browser tab title showing unread chat count until read
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isLoggedInWorkspace && unreadChatCount > 0) {
+      document.title = `(${unreadChatCount}) Nuevo mensaje · Dirección Secundaria`;
+    } else {
+      document.title = 'Dirección Secundaria — Tablero de Coordinación Orgánica';
+    }
+  }, [isLoggedInWorkspace, unreadChatCount]);
+
+  const handleToggleChatSound = () => {
+    setChatSoundEnabled((prev) => {
+      const next = !prev;
+      saveChatSoundEnabled(next);
+      if (next) {
+        playChatNotificationChime();
+        triggerChatVibration();
+        showToast('Alertas de sonido y vibración del chat activadas.');
+      } else {
+        showToast('Sonido del chat silenciado (el aviso en pantalla seguirá activo).');
+      }
+      return next;
+    });
+  };
+
+  const handleRequestBrowserNotifications = async () => {
+    const result = await requestBrowserNotificationPermission();
+    setBrowserNotifPermission(result);
+    if (result === 'granted') {
+      showToast('Avisos del navegador activados para el Chat General.');
+    } else if (result === 'denied') {
+      showToast('El navegador bloqueó los avisos externos; el aviso en pantalla seguirá activo.');
+    }
+  };
 
   // ====================
   // Actions (Dual-mode: Firestore when signed in, instant persistent Local in Direct Edit Mode)
@@ -2076,11 +2247,18 @@ export default function App() {
                 )}
               </button>
 
-              {/* Global Chat Button with SERIMUS UT METAMUS Crest */}
+              {/* Global Chat Button with SERIMUS UT METAMUS Crest & Unread Badge */}
               <button
                 type="button"
-                onClick={() => setChatOpen(true)}
-                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary-soft text-on-primary-soft hover:bg-sage-green hover:text-on-secondary font-label text-[13px] font-medium transition-colors whitespace-nowrap"
+                onClick={() => {
+                  setChatOpen(true);
+                  markGlobalChatAsRead();
+                }}
+                className={`relative inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full font-label text-[13px] font-medium transition-colors whitespace-nowrap ${
+                  unreadChatCount > 0
+                    ? 'bg-secondary text-on-secondary ring-2 ring-sage-green shadow-lg'
+                    : 'bg-primary-soft text-on-primary-soft hover:bg-sage-green hover:text-on-secondary'
+                }`}
               >
                 <img
                   src={CHAT_EMBLEM_URL}
@@ -2088,7 +2266,14 @@ export default function App() {
                   className="w-6 h-6 rounded-full object-cover border border-black/20"
                 />
                 <span>Chat General</span>
-                <span className="font-mono text-[11px] opacity-80">({globalMessages.length})</span>
+                {unreadChatCount > 0 ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#241E30] text-[#E6F7EB] font-mono text-[11px] font-bold">
+                    <span className="w-2 h-2 rounded-full bg-[#7EE0A3] animate-ping" />
+                    {unreadChatCount} nuevo{unreadChatCount === 1 ? '' : 's'}
+                  </span>
+                ) : (
+                  <span className="font-mono text-[11px] opacity-80">({globalMessages.length})</span>
+                )}
               </button>
 
               {/* Mi Perfil */}
@@ -2283,15 +2468,23 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setChatOpen(true)}
+                onClick={() => {
+                  setChatOpen(true);
+                  markGlobalChatAsRead();
+                }}
                 aria-label="Abrir chat global"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-full overflow-hidden border-2 border-[#C8AE6B]/80"
+                className="relative inline-flex items-center justify-center w-9 h-9 rounded-full border-2 border-[#C8AE6B]/80"
               >
                 <img
                   src={CHAT_EMBLEM_URL}
                   alt="Canal de Coordinación"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover rounded-full"
                 />
+                {unreadChatCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[19px] h-[19px] px-1 rounded-full bg-sage-green text-[#14251A] border-2 border-surface text-[10px] font-mono font-bold flex items-center justify-center animate-bounce">
+                    {unreadChatCount}
+                  </span>
+                )}
               </button>
 
               <button
@@ -2483,6 +2676,10 @@ export default function App() {
         membersById={membersById}
         customMedals={customMedals}
         activeMemberCount={Math.max(1, members.filter((m) => m.status === 'active').length)}
+        soundEnabled={chatSoundEnabled}
+        browserNotifPermission={browserNotifPermission}
+        onToggleSound={handleToggleChatSound}
+        onRequestBrowserNotif={handleRequestBrowserNotifications}
         onClose={() => setChatOpen(false)}
         onSendMessage={handleSendGlobalMessage}
         onUpdatePinned={handleUpdatePinned}
@@ -2496,6 +2693,20 @@ export default function App() {
         onClearGlobalChat={handleClearGlobalChat}
         onOpenLightbox={(src, alt) => setLightboxImage({ src, alt: alt || 'Imagen' })}
       />
+
+      {/* Persistent Unread Chat Popup (stays on screen until opened or marked read) */}
+      {!chatOpen && unreadGlobalMessages.length > 0 && (
+        <ChatUnreadPopup
+          unreadMessages={unreadGlobalMessages}
+          membersById={membersById}
+          soundEnabled={chatSoundEnabled}
+          onOpenChat={() => {
+            setChatOpen(true);
+            markGlobalChatAsRead();
+          }}
+          onMarkRead={markGlobalChatAsRead}
+        />
+      )}
 
       <MedalsModal
         open={medalsOpen}
