@@ -116,12 +116,6 @@ export function DirectorPinModal({
             </p>
           )}
 
-          {expectedPin === '1111' && (
-            <p className="text-[11px] text-soft-lilac/85">
-              Código temporal inicial: <span className="font-mono text-sage-green font-semibold">1111</span>. Cámbialo cuando gustes desde <strong>Mi Perfil</strong>.
-            </p>
-          )}
-
           <div className="flex items-center justify-end gap-2 pt-1">
             <button
               type="button"

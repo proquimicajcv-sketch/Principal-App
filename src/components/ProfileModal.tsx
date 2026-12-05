@@ -425,9 +425,7 @@ export function ProfileModal({
                       Código de Directora (Editar / Borrar Hilos)
                     </p>
                     <p className="text-[11px] text-soft-lilac">
-                      {currentDirectorPin === '1111'
-                        ? 'Código temporal activo: 1111. Puedes cambiarlo a tu gusto aquí.'
-                        : 'Código personalizado activo para moderar hilos.'}
+                      Cambia tu código privado de moderación cuando lo desees.
                     </p>
                   </div>
                 </div>
