@@ -58,6 +58,7 @@ import {
   updateMemberPhotoAsAdmin,
   updateOwnProfilePreferences,
   updatePinnedAnnouncement,
+  updateTaskAgendaInFirestore,
   updateTaskAssignees,
   updateTaskCoverImage,
   updateTaskMilestones,
@@ -65,12 +66,14 @@ import {
 } from './lib/boardService';
 import {
   auth,
+  BOOTSTRAP_ADMIN_EMAIL,
   clearCachedCalendarSession,
   db,
   getCachedCalendarEmail,
   getCachedCalendarToken,
   googleProvider,
   isAllowedInstitutionalEmail,
+  normalizeInstitutionalEmail,
   WORKSPACE_ID,
 } from './lib/firebase';
 import { handleFirestoreError, OperationType } from './lib/firestoreError';
@@ -103,8 +106,36 @@ import type {
   ThemePresetId,
 } from './types/board';
 
-// Set to true later when ready to enforce mandatory @sps.ed.cr login screen on entry
-const REQUIRE_LOGIN_GATE = false;
+// Enforce pre-registered institutional email access gate on entry
+const REQUIRE_LOGIN_GATE = true;
+const ACTIVE_SESSION_EMAIL_KEY = 'secundaria_active_session_email_v1';
+const ONBOARDED_EMAILS_KEY = 'secundaria_onboarded_emails_v1';
+
+function loadSavedSessionEmail(): string | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_SESSION_EMAIL_KEY);
+    return raw ? raw.trim().toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+function loadOnboardedEmails(): string[] {
+  try {
+    const raw = localStorage.getItem(ONBOARDED_EMAILS_KEY);
+    if (!raw) return [GENERAL_COORDINATOR_EMAIL];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const clean = parsed.map((v) => String(v).trim().toLowerCase()).filter(Boolean);
+      return clean.includes(GENERAL_COORDINATOR_EMAIL)
+        ? clean
+        : [GENERAL_COORDINATOR_EMAIL, ...clean];
+    }
+    return [GENERAL_COORDINATOR_EMAIL];
+  } catch {
+    return [GENERAL_COORDINATOR_EMAIL];
+  }
+}
 
 function buildHandle(name: string): string {
   const first = name
@@ -116,7 +147,7 @@ function buildHandle(name: string): string {
 }
 
 export default function App() {
-  // Firebase Auth State
+  // Firebase Auth & Pre-Registered Email Session State
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [signingIn, setSigningIn] = useState(false);
@@ -124,8 +155,12 @@ export default function App() {
   const [bootstrapping, setBootstrapping] = useState(false);
   const [fbIsAdmin, setFbIsAdmin] = useState(false);
   const [fbMyProfile, setFbMyProfile] = useState<MemberProfile | null>(null);
+  const [localSessionEmail, setLocalSessionEmail] = useState<string | null>(() =>
+    loadSavedSessionEmail()
+  );
+  const [onboardedEmails, setOnboardedEmails] = useState<string[]>(() => loadOnboardedEmails());
 
-  // Direct Edit Mode Local Workspace State (persistent in localStorage + BroadcastChannel real-time sync)
+  // Persistent Workspace State (localStorage + BroadcastChannel real-time sync)
   const [localState, setLocalState] = useState<LocalWorkspaceState>(() => loadLocalWorkspace());
 
   // Firestore Live State (active when signed into Google @sps.ed.cr)
@@ -241,8 +276,8 @@ export default function App() {
       // Enforce institutional @sps.ed.cr Google domain for Firestore workspace access
       const email = (nextUser.email || '').trim().toLowerCase();
       if (!isAllowedInstitutionalEmail(email)) {
-        // In Direct Edit Mode, allow personal Google account solely for Google Calendar OAuth sync without logging into Firestore
-        if (!REQUIRE_LOGIN_GATE && getCachedCalendarToken()) {
+        // Allow personal Google account solely for Google Calendar OAuth sync without logging out the institutional session
+        if (getCachedCalendarToken()) {
           setFbIsAdmin(false);
           setFbMyProfile(null);
           setBootstrapping(false);
@@ -624,11 +659,24 @@ export default function App() {
   const globalMessages = isFirebaseConnected ? fbGlobalMessages : localState.globalMessages;
   const customMedals = isFirebaseConnected ? fbCustomMedals : localState.customMedals;
   const awards = isFirebaseConnected ? fbAwards : localState.awards;
-  const isAdmin = isFirebaseConnected ? fbIsAdmin : true;
+  // Resolve active pre-registered member for local institutional email session
+  const localSessionMember = useMemo(() => {
+    if (!localSessionEmail) return null;
+    const normalized = localSessionEmail.trim().toLowerCase();
+    return (
+      localState.members.find((m) => {
+        const em = (m.email || localState.memberEmails[m.uid] || localState.memberEmails[m.id] || '')
+          .trim()
+          .toLowerCase();
+        return em === normalized;
+      }) || null
+    );
+  }, [localSessionEmail, localState.members, localState.memberEmails]);
 
-  // Active member profile (Lic. Dhylana Céspedes in Direct Edit Mode, or signed-in Google user)
+  // Active member profile (Signed-in Firebase Google user OR pre-registered local institutional email session)
   const activeProfile: MemberProfile = useMemo(() => {
     if (isFirebaseConnected && fbMyProfile) return fbMyProfile;
+    if (localSessionMember) return localSessionMember;
     const localDhylana =
       localState.members.find((m) => m.id === 'lic_dhylana_cespedes') || localState.members[0];
     if (localDhylana) return localDhylana;
@@ -649,17 +697,33 @@ export default function App() {
       bubbleColor: 'sage',
       email: GENERAL_COORDINATOR_EMAIL,
     };
-  }, [isFirebaseConnected, fbMyProfile, localState.members]);
+  }, [isFirebaseConnected, fbMyProfile, localSessionMember, localState.members]);
 
-  // Strictly ONLY the Director (Lic. Dhylana Céspedes) can edit or delete threads ("Hilos")
+  const activeSessionEmail = useMemo(() => {
+    if (isFirebaseConnected && user?.email) {
+      return user.email.trim().toLowerCase();
+    }
+    if (localSessionEmail) return localSessionEmail.trim().toLowerCase();
+    return (
+      activeProfile.email ||
+      memberEmails[activeProfile.uid] ||
+      memberEmails[activeProfile.id] ||
+      GENERAL_COORDINATOR_EMAIL
+    )
+      .trim()
+      .toLowerCase();
+  }, [isFirebaseConnected, user?.email, localSessionEmail, activeProfile, memberEmails]);
+
+  const isAdmin = isFirebaseConnected ? fbIsAdmin : Boolean(activeProfile.isAdmin);
+
+  // Strictly ONLY the Director (Lic. Dhylana Céspedes) can edit or delete threads ("Hilos") and Agenda items
   const isDirector = useMemo(() => {
-    const emailLower = (user?.email || activeProfile.email || '').trim().toLowerCase();
     return (
       activeProfile.id === 'lic_dhylana_cespedes' ||
       activeProfile.roleId === 'directora_secundaria' ||
-      emailLower === GENERAL_COORDINATOR_EMAIL
+      activeSessionEmail === GENERAL_COORDINATOR_EMAIL
     );
-  }, [activeProfile.id, activeProfile.roleId, activeProfile.email, user?.email]);
+  }, [activeProfile.id, activeProfile.roleId, activeSessionEmail]);
 
   // Apply personal theme preset dynamically
   useEffect(() => {
@@ -714,6 +778,162 @@ export default function App() {
   // ====================
   // Actions (Dual-mode: Firestore when signed in, instant persistent Local in Direct Edit Mode)
   // ====================
+  const handleEmailSignIn = (rawInput: string) => {
+    setAuthError('');
+    const email = normalizeInstitutionalEmail(rawInput);
+    if (!email) {
+      setAuthError('Ingresa tu correo institucional para continuar.');
+      return;
+    }
+
+    // 1. Check active pre-registered members added by Lic. Dhylana Céspedes
+    const existingMember = localState.members.find((m) => {
+      const mEmail = (m.email || localState.memberEmails[m.uid] || localState.memberEmails[m.id] || '')
+        .trim()
+        .toLowerCase();
+      return mEmail === email;
+    });
+
+    if (existingMember) {
+      try {
+        localStorage.setItem(ACTIVE_SESSION_EMAIL_KEY, email);
+      } catch {
+        // Ignore storage write error
+      }
+      setLocalSessionEmail(email);
+      setDirectorUnlocked(false);
+      showToast(`Bienvenido(a), ${existingMember.displayName}.`);
+      return;
+    }
+
+    // 2. Check pending invitations pre-registered by Dirección
+    const existingInv = localState.invitations.find(
+      (i) => i.email.trim().toLowerCase() === email
+    );
+    if (existingInv) {
+      const newId = `mem_${Date.now().toString(36)}`;
+      const createdMember: MemberProfile = {
+        id: newId,
+        workspaceId: WORKSPACE_ID,
+        uid: newId,
+        displayName: existingInv.displayName || email.split('@')[0],
+        photoURL: '',
+        roleId: existingInv.roleId,
+        roleName: existingInv.roleName,
+        rank: existingInv.rank,
+        handle: buildHandle(existingInv.displayName || email.split('@')[0]),
+        isAdmin: existingInv.isAdmin,
+        status: 'active',
+        themePreset: 'lavanda',
+        floralIntensity: 'medium',
+        bubbleColor: existingInv.isAdmin ? 'sage' : 'lilac',
+        email,
+      };
+      updateLocal((prev) => ({
+        ...prev,
+        members: [...prev.members, createdMember],
+        memberEmails: { ...prev.memberEmails, [newId]: email },
+      }));
+      try {
+        localStorage.setItem(ACTIVE_SESSION_EMAIL_KEY, email);
+      } catch {
+        // Ignore storage write error
+      }
+      setLocalSessionEmail(email);
+      setDirectorUnlocked(false);
+      showToast(`Bienvenido(a), ${createdMember.displayName}.`);
+      return;
+    }
+
+    // 3. Fallback for Co-Coordinator creator account so admin is never locked out
+    if (email === BOOTSTRAP_ADMIN_EMAIL) {
+      const creatorId = 'co_coordinacion_admin';
+      const creatorMember: MemberProfile = {
+        id: creatorId,
+        workspaceId: WORKSPACE_ID,
+        uid: creatorId,
+        displayName: 'Co-Coordinación',
+        photoURL: '',
+        roleId: 'co_coordinador',
+        roleName: 'Co-Coordinación',
+        rank: 'Dirección y Administración',
+        handle: '@CoCoord',
+        isAdmin: true,
+        status: 'active',
+        themePreset: 'lavanda',
+        floralIntensity: 'medium',
+        bubbleColor: 'sage',
+        email,
+      };
+      updateLocal((prev) => ({
+        ...prev,
+        members: [...prev.members, creatorMember],
+        memberEmails: { ...prev.memberEmails, [creatorId]: email },
+      }));
+      try {
+        localStorage.setItem(ACTIVE_SESSION_EMAIL_KEY, email);
+      } catch {
+        // Ignore storage write error
+      }
+      setLocalSessionEmail(email);
+      setDirectorUnlocked(false);
+      return;
+    }
+
+    setAuthError(
+      `El correo "${email}" no está registrado en el equipo. Solicita a ${GENERAL_COORDINATOR_NAME} que te agregue previamente en Equipo y Roles.`
+    );
+  };
+
+  const handleCompleteOnboarding = async (payload: {
+    displayName: string;
+    handle: string;
+    photoURL: string;
+  }) => {
+    const cleanName = payload.displayName.trim() || activeProfile.displayName;
+    const cleanHandle = payload.handle.trim().startsWith('@')
+      ? payload.handle.trim()
+      : `@${payload.handle.trim() || buildHandle(cleanName).replace(/^@/, '')}`;
+
+    if (isFirebaseConnected && user) {
+      await updateOwnProfilePreferences(user.uid, {
+        displayName: cleanName,
+        handle: cleanHandle,
+        photoURL: payload.photoURL,
+        themePreset: activeProfile.themePreset,
+        floralIntensity: activeProfile.floralIntensity,
+        bubbleColor: activeProfile.bubbleColor,
+      });
+    } else {
+      updateLocal((prev) => ({
+        ...prev,
+        members: prev.members.map((m) =>
+          m.uid === activeProfile.uid
+            ? {
+                ...m,
+                displayName: cleanName,
+                handle: cleanHandle,
+                photoURL: payload.photoURL,
+              }
+            : m
+        ),
+      }));
+    }
+
+    if (activeSessionEmail) {
+      setOnboardedEmails((prev) => {
+        const next = prev.includes(activeSessionEmail) ? prev : [...prev, activeSessionEmail];
+        try {
+          localStorage.setItem(ONBOARDED_EMAILS_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage write error
+        }
+        return next;
+      });
+    }
+    showToast(`¡Bienvenido(a), ${cleanName}! Ya puedes interactuar con el equipo.`);
+  };
+
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
     setAuthError('');
@@ -731,6 +951,12 @@ export default function App() {
 
   const handleSignOut = async () => {
     clearCachedCalendarSession();
+    try {
+      localStorage.removeItem(ACTIVE_SESSION_EMAIL_KEY);
+    } catch {
+      // Ignore storage write error
+    }
+    setLocalSessionEmail(null);
     setGoogleConnected(false);
     setGoogleEmail(null);
     setGoogleEvents([]);
@@ -740,8 +966,10 @@ export default function App() {
     setChatOpen(false);
     setMedalsOpen(false);
     setSelectedTaskId(null);
-    await signOut(auth);
-    showToast('Sesión cerrada. Volviste al modo de edición directa.');
+    if (user) {
+      await signOut(auth);
+    }
+    showToast('Sesión cerrada. Ingresa con tu correo institucional.');
   };
 
   // ====================
@@ -833,6 +1061,80 @@ export default function App() {
       calendarEvents: [...prev.calendarEvents, newEv],
     }));
     showToast('Evento agregado a la Agenda del Día.');
+  };
+
+  const handleEditLocalCalendarEvent = (
+    eventId: string,
+    payload: { title: string; date: string; startTime: string; description: string }
+  ) => {
+    if (!isDirector) return;
+    updateLocal((prev) => ({
+      ...prev,
+      calendarEvents: prev.calendarEvents.map((ev) =>
+        ev.id === eventId
+          ? {
+              ...ev,
+              title: payload.title,
+              date: payload.date,
+              startTime: payload.startTime,
+              description: payload.description,
+            }
+          : ev
+      ),
+    }));
+    showToast('Evento de la Agenda actualizado.');
+  };
+
+  const handleDeleteLocalCalendarEvent = (eventId: string) => {
+    if (!isDirector) return;
+    updateLocal((prev) => ({
+      ...prev,
+      calendarEvents: prev.calendarEvents.filter((ev) => ev.id !== eventId),
+    }));
+    showToast('Evento eliminado de la Agenda.');
+  };
+
+  const handleEditAgendaTask = async (
+    taskId: string,
+    payload: { title: string; dueDate: string; dueTime: string; description: string }
+  ) => {
+    if (!isDirector) return;
+    if (isFirebaseConnected) {
+      await updateTaskAgendaInFirestore(taskId, payload);
+      showToast('Entrega actualizada en la Agenda.');
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              title: payload.title,
+              dueDate: payload.dueDate,
+              dueTime: payload.dueTime,
+              description: payload.description,
+            }
+          : t
+      ),
+    }));
+    showToast('Entrega actualizada en la Agenda.');
+  };
+
+  const handleRemoveTaskFromAgenda = async (taskId: string) => {
+    if (!isDirector) return;
+    if (isFirebaseConnected) {
+      await updateTaskAgendaInFirestore(taskId, { dueDate: '', dueTime: '' });
+      showToast('Elemento eliminado de la Agenda del Día.');
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === taskId ? { ...t, dueDate: undefined, dueTime: undefined } : t
+      ),
+    }));
+    showToast('Elemento eliminado de la Agenda del Día.');
   };
 
   const handleConfirmGoogleExport = async () => {
@@ -1547,18 +1849,6 @@ export default function App() {
     if (found) await handleMoveTask(found, colId);
   };
 
-  // Optional Login Gate (currently disabled per user request so direct editing opens immediately)
-  if (REQUIRE_LOGIN_GATE && !user) {
-    return (
-      <AuthGateScreen
-        mode={authReady ? 'signin' : 'loading'}
-        authError={authError}
-        signingIn={signingIn}
-        onGoogleSignIn={handleGoogleSignIn}
-      />
-    );
-  }
-
   // If a real non-admin Google user signed in and is pending approval
   if (user && authReady && !bootstrapping && !fbIsAdmin && fbMyProfile?.status === 'pending') {
     return (
@@ -1583,6 +1873,41 @@ export default function App() {
           onOpenLightbox={(src, alt) => setLightboxImage({ src, alt: alt || 'Medalla' })}
         />
       </>
+    );
+  }
+
+  // Mandatory Pre-Registered Institutional Email Access Gate
+  const hasValidSession = isFirebaseConnected || Boolean(localSessionMember);
+  if (REQUIRE_LOGIN_GATE && !hasValidSession) {
+    return (
+      <AuthGateScreen
+        mode={authReady ? 'signin' : 'loading'}
+        authError={authError}
+        signingIn={signingIn}
+        onEmailSignIn={handleEmailSignIn}
+        onGoogleSignIn={handleGoogleSignIn}
+      />
+    );
+  }
+
+  // First-Time Optional Photo & Welcome Onboarding for Pre-Registered Team Members
+  const needsOnboarding =
+    REQUIRE_LOGIN_GATE &&
+    hasValidSession &&
+    Boolean(activeSessionEmail) &&
+    activeSessionEmail !== GENERAL_COORDINATOR_EMAIL &&
+    !onboardedEmails.includes(activeSessionEmail);
+
+  if (needsOnboarding) {
+    return (
+      <AuthGateScreen
+        key={activeSessionEmail}
+        mode="onboarding"
+        onboardingProfile={activeProfile}
+        onboardingEmail={activeSessionEmail}
+        onCompleteOnboarding={handleCompleteOnboarding}
+        onSignOut={handleSignOut}
+      />
     );
   }
 
@@ -1796,12 +2121,23 @@ export default function App() {
                 googleEmail={googleEmail}
                 googleSyncing={googleSyncing}
                 googleError={googleError}
+                isDirector={isDirector}
+                directorUnlocked={directorUnlocked}
                 onSelectDate={setSelectedDate}
                 onChangeMonth={handleChangeCalendarMonth}
                 onSyncGoogleCalendar={handleSyncGoogleCalendar}
                 onDisconnectGoogleCalendar={handleDisconnectGoogleCalendar}
                 onOpenTask={(id) => setSelectedTaskId(id)}
                 onAddLocalEvent={handleAddLocalCalendarEvent}
+                onEditLocalEvent={handleEditLocalCalendarEvent}
+                onDeleteLocalEvent={handleDeleteLocalCalendarEvent}
+                onEditAgendaTask={handleEditAgendaTask}
+                onRemoveTaskFromAgenda={handleRemoveTaskFromAgenda}
+                onRequestDirectorUnlock={handleRequestDirectorUnlock}
+                onLockDirectorMode={() => {
+                  setDirectorUnlocked(false);
+                  showToast('Edición de agenda y hilos bloqueada.');
+                }}
                 onRequestGoogleExport={(payload) => setPendingGoogleExport(payload)}
               />
             </div>
@@ -2062,6 +2398,8 @@ export default function App() {
               googleEmail={googleEmail}
               googleSyncing={googleSyncing}
               googleError={googleError}
+              isDirector={isDirector}
+              directorUnlocked={directorUnlocked}
               onSelectDate={setSelectedDate}
               onChangeMonth={handleChangeCalendarMonth}
               onSyncGoogleCalendar={handleSyncGoogleCalendar}
@@ -2071,6 +2409,15 @@ export default function App() {
                 setSelectedTaskId(id);
               }}
               onAddLocalEvent={handleAddLocalCalendarEvent}
+              onEditLocalEvent={handleEditLocalCalendarEvent}
+              onDeleteLocalEvent={handleDeleteLocalCalendarEvent}
+              onEditAgendaTask={handleEditAgendaTask}
+              onRemoveTaskFromAgenda={handleRemoveTaskFromAgenda}
+              onRequestDirectorUnlock={handleRequestDirectorUnlock}
+              onLockDirectorMode={() => {
+                setDirectorUnlocked(false);
+                showToast('Edición de agenda y hilos bloqueada.');
+              }}
               onRequestGoogleExport={(payload) => setPendingGoogleExport(payload)}
               onCloseMobile={() => setAgendaMobileOpen(false)}
             />
@@ -2185,7 +2532,7 @@ export default function App() {
       <ProfileModal
         open={profileOpen}
         profile={activeProfile}
-        email={user?.email || activeProfile.email || GENERAL_COORDINATOR_EMAIL}
+        email={activeSessionEmail || activeProfile.email || GENERAL_COORDINATOR_EMAIL}
         isSignedIn={Boolean(user)}
         isDirector={isDirector}
         currentDirectorPin={directorPin}

@@ -530,7 +530,7 @@ export function ProfileModal({
           )}
 
           <footer className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-outline-variant">
-            {isSignedIn ? (
+            <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
                 onClick={onSignOut}
@@ -541,18 +541,19 @@ export function ProfileModal({
                 </span>
                 <span>Cerrar sesión</span>
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onSignInGoogle}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-surface-container text-sage-green border border-sage-green/50 text-[12px] font-label hover:bg-secondary hover:text-on-secondary transition-colors"
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  login
-                </span>
-                <span>Conectar Google {INSTITUTIONAL_DOMAIN}</span>
-              </button>
-            )}
+              {!isSignedIn && (
+                <button
+                  type="button"
+                  onClick={onSignInGoogle}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-surface-container text-sage-green border border-sage-green/45 text-[11px] font-label hover:bg-secondary hover:text-on-secondary transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    login
+                  </span>
+                  <span>Google {INSTITUTIONAL_DOMAIN}</span>
+                </button>
+              )}
+            </div>
 
             <div className="flex items-center gap-2">
               <button

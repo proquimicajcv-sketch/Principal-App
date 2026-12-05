@@ -646,6 +646,32 @@ export async function updateTaskCoverImage(taskId: string, imageUrl: string): Pr
   }
 }
 
+export async function updateTaskAgendaInFirestore(
+  taskId: string,
+  payload: {
+    title?: string;
+    dueDate?: string;
+    dueTime?: string;
+    description?: string;
+  }
+): Promise<void> {
+  const path = `tasks/${taskId}`;
+  const updates: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (payload.title !== undefined) updates.title = payload.title.trim().slice(0, 140);
+  if (payload.dueDate !== undefined) updates.dueDate = payload.dueDate.trim().slice(0, 20);
+  if (payload.dueTime !== undefined) updates.dueTime = payload.dueTime.trim().slice(0, 10);
+  if (payload.description !== undefined)
+    updates.description = payload.description.trim().slice(0, 2000);
+
+  try {
+    await updateDoc(doc(db, 'tasks', taskId), updates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteTaskInFirestore(taskId: string): Promise<void> {
   const path = `tasks/${taskId}`;
   try {

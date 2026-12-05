@@ -12,6 +12,8 @@ interface AgendaSidebarProps {
   googleEmail: string | null;
   googleSyncing: boolean;
   googleError: string | null;
+  isDirector: boolean;
+  directorUnlocked: boolean;
   onSelectDate: (isoDate: string) => void;
   onChangeMonth: (year: number, monthIndex: number) => void;
   onSyncGoogleCalendar: () => Promise<void>;
@@ -23,6 +25,18 @@ interface AgendaSidebarProps {
     startTime: string;
     description: string;
   }) => void;
+  onEditLocalEvent: (
+    eventId: string,
+    payload: { title: string; date: string; startTime: string; description: string }
+  ) => void;
+  onDeleteLocalEvent: (eventId: string) => void;
+  onEditAgendaTask: (
+    taskId: string,
+    payload: { title: string; dueDate: string; dueTime: string; description: string }
+  ) => Promise<void>;
+  onRemoveTaskFromAgenda: (taskId: string) => Promise<void>;
+  onRequestDirectorUnlock: (actionDescription: string, onSuccess: () => void) => void;
+  onLockDirectorMode: () => void;
   onRequestGoogleExport: (payload: {
     title: string;
     date: string;
@@ -131,6 +145,15 @@ type DayAgendaEntry =
       task: TaskItem;
     };
 
+interface EditingAgendaItem {
+  kind: 'event' | 'task';
+  id: string;
+  title: string;
+  date: string;
+  startTime: string;
+  description: string;
+}
+
 export function AgendaSidebar({
   selectedDate,
   viewYear,
@@ -142,12 +165,20 @@ export function AgendaSidebar({
   googleEmail,
   googleSyncing,
   googleError,
+  isDirector,
+  directorUnlocked,
   onSelectDate,
   onChangeMonth,
   onSyncGoogleCalendar,
   onDisconnectGoogleCalendar,
   onOpenTask,
   onAddLocalEvent,
+  onEditLocalEvent,
+  onDeleteLocalEvent,
+  onEditAgendaTask,
+  onRemoveTaskFromAgenda,
+  onRequestDirectorUnlock,
+  onLockDirectorMode,
   onRequestGoogleExport,
   onCloseMobile,
 }: AgendaSidebarProps) {
@@ -157,11 +188,13 @@ export function AgendaSidebar({
   const [newDesc, setNewDesc] = useState('');
   const [alsoPushGoogle, setAlsoPushGoogle] = useState(false);
 
+  const [editingItem, setEditingItem] = useState<EditingAgendaItem | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+
   const allEvents = useMemo(() => {
     return [...googleEvents, ...localEvents];
   }, [googleEvents, localEvents]);
 
-  // Build lookup sets of dates with Kanban tasks vs Google/Agenda events
   const taskDateSet = useMemo(() => {
     const s = new Set<string>();
     tasks.forEach((t) => {
@@ -178,7 +211,6 @@ export function AgendaSidebar({
     return s;
   }, [allEvents]);
 
-  // Build calendar cells for viewYear / viewMonth
   const calendarCells = useMemo(() => {
     const firstWeekday = new Date(viewYear, viewMonth, 1).getDay();
     const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
@@ -192,7 +224,6 @@ export function AgendaSidebar({
     return cells;
   }, [viewYear, viewMonth]);
 
-  // Chronological agenda items for selectedDate
   const dayAgenda = useMemo<DayAgendaEntry[]>(() => {
     const items: DayAgendaEntry[] = [];
     allEvents
@@ -255,6 +286,86 @@ export function AgendaSidebar({
     setShowAddForm(false);
   };
 
+  const runDirectorAction = (actionDescription: string, action: () => void) => {
+    if (!isDirector) return;
+    if (directorUnlocked) {
+      action();
+    } else {
+      onRequestDirectorUnlock(actionDescription, action);
+    }
+  };
+
+  const startEditingLocalEvent = (ev: CalendarEventItem) => {
+    runDirectorAction('Editar evento de la Agenda del Día', () => {
+      setShowAddForm(false);
+      setEditingItem({
+        kind: 'event',
+        id: ev.id,
+        title: ev.title,
+        date: ev.date,
+        startTime: ev.startTime || '09:00',
+        description: ev.description || '',
+      });
+    });
+  };
+
+  const handleDeleteEventWithPin = (ev: CalendarEventItem) => {
+    runDirectorAction(`Eliminar "${ev.title}" de la Agenda`, () => {
+      if (editingItem?.id === ev.id) setEditingItem(null);
+      onDeleteLocalEvent(ev.id);
+    });
+  };
+
+  const startEditingTaskAgenda = (task: TaskItem) => {
+    runDirectorAction('Editar entrega programada en la Agenda', () => {
+      setShowAddForm(false);
+      setEditingItem({
+        kind: 'task',
+        id: task.id,
+        title: task.title,
+        date: task.dueDate || selectedDate,
+        startTime: task.dueTime || '10:00',
+        description: task.description || '',
+      });
+    });
+  };
+
+  const handleRemoveTaskWithPin = (task: TaskItem) => {
+    runDirectorAction(`Eliminar "${task.title}" de la Agenda del Día`, () => {
+      if (editingItem?.id === task.id) setEditingItem(null);
+      void onRemoveTaskFromAgenda(task.id);
+    });
+  };
+
+  const handleSaveInlineEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingItem || !editingItem.title.trim()) return;
+    setSavingEdit(true);
+    try {
+      if (editingItem.kind === 'event') {
+        onEditLocalEvent(editingItem.id, {
+          title: editingItem.title.trim(),
+          date: editingItem.date || selectedDate,
+          startTime: editingItem.startTime || '09:00',
+          description: editingItem.description.trim(),
+        });
+      } else {
+        await onEditAgendaTask(editingItem.id, {
+          title: editingItem.title.trim(),
+          dueDate: editingItem.date || selectedDate,
+          dueTime: editingItem.startTime || '10:00',
+          description: editingItem.description.trim(),
+        });
+      }
+      if (editingItem.date && editingItem.date !== selectedDate) {
+        onSelectDate(editingItem.date);
+      }
+      setEditingItem(null);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   return (
     <aside
       aria-label="Agenda Mensual"
@@ -281,7 +392,6 @@ export function AgendaSidebar({
 
       {/* Crisp White Organic Mini Monthly Calendar Card */}
       <div className="rounded-[22px] bg-[#FAF9FC] text-[#242131] p-3.5 shadow-sm border border-black/5 flex flex-col gap-3">
-        {/* Month / Year & Google Calendar Sync Status */}
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1 min-w-0">
             <button
@@ -335,7 +445,6 @@ export function AgendaSidebar({
           </button>
         </div>
 
-        {/* Google Sync Info / Error Strip */}
         {googleConnected && googleEmail && (
           <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-[10px] bg-[#EEF6F0] text-[10px] text-[#2D5F40]">
             <span className="truncate">{googleEmail}</span>
@@ -354,7 +463,6 @@ export function AgendaSidebar({
           </p>
         )}
 
-        {/* Weekday Headers */}
         <div className="grid grid-cols-7 text-center">
           {WEEKDAYS_ES.map((wd) => (
             <span
@@ -366,7 +474,6 @@ export function AgendaSidebar({
           ))}
         </div>
 
-        {/* Days Grid */}
         <div className="grid grid-cols-7 gap-y-1 text-center">
           {calendarCells.map((cell, idx) => {
             if (!cell.day || !cell.iso) {
@@ -380,7 +487,10 @@ export function AgendaSidebar({
               <button
                 key={cell.iso}
                 type="button"
-                onClick={() => onSelectDate(cell.iso!)}
+                onClick={() => {
+                  setEditingItem(null);
+                  onSelectDate(cell.iso!);
+                }}
                 className="flex flex-col items-center justify-start pt-0.5 h-9 group focus:outline-none"
               >
                 <span
@@ -411,7 +521,6 @@ export function AgendaSidebar({
           })}
         </div>
 
-        {/* Legend */}
         <div className="pt-2 border-t border-[#ECE9F2] flex flex-col gap-1 text-[11px] text-[#3F3A4D]">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[#7C5BA6] shrink-0" />
@@ -425,21 +534,56 @@ export function AgendaSidebar({
       </div>
 
       {/* Selected Day Chronological Agenda Header */}
-      <div className="flex items-center justify-between gap-2 px-1">
+      <div className="flex items-center justify-between gap-1.5 px-1">
         <h3 className="font-headline text-[14px] font-semibold text-[#231F2F] truncate">
           Agenda del Día: {formatSelectedHeading(selectedDate)}
         </h3>
-        <button
-          type="button"
-          onClick={() => setShowAddForm((v) => !v)}
-          title="Agregar evento en este día"
-          aria-label="Agregar evento en este día"
-          className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-white/75 hover:bg-white text-[#2F2A3E] shadow-xs transition-colors shrink-0"
-        >
-          <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-            {showAddForm ? 'close' : 'add'}
-          </span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isDirector && (
+            <button
+              type="button"
+              onClick={() => {
+                if (directorUnlocked) {
+                  setEditingItem(null);
+                  onLockDirectorMode();
+                } else {
+                  onRequestDirectorUnlock('Editar o eliminar elementos de la Agenda', () => {});
+                }
+              }}
+              title={
+                directorUnlocked
+                  ? 'Edición de agenda desbloqueada (clic para bloquear)'
+                  : 'Desbloquear edición y eliminación de agenda con código'
+              }
+              aria-label={
+                directorUnlocked ? 'Bloquear edición de agenda' : 'Desbloquear edición de agenda'
+              }
+              className={`inline-flex items-center justify-center w-7 h-7 rounded-full shadow-xs transition-colors ${
+                directorUnlocked
+                  ? 'bg-[#4E7E5F] text-white hover:bg-[#3F694E]'
+                  : 'bg-white/75 hover:bg-white text-[#4E4566]'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                {directorUnlocked ? 'lock_open' : 'lock'}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setEditingItem(null);
+              setShowAddForm((v) => !v);
+            }}
+            title="Agregar evento en este día"
+            aria-label="Agregar evento en este día"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-white/75 hover:bg-white text-[#2F2A3E] shadow-xs transition-colors shrink-0"
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+              {showAddForm ? 'close' : 'add'}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Quick Add Event Form */}
@@ -504,6 +648,8 @@ export function AgendaSidebar({
           dayAgenda.map((entry) => {
             if (entry.kind === 'event') {
               const ev = entry.event;
+              const isEditingThis = editingItem?.kind === 'event' && editingItem.id === ev.id;
+
               return (
                 <div
                   key={ev.id}
@@ -511,38 +657,130 @@ export function AgendaSidebar({
                 >
                   <div className="w-2 bg-[#639877] shrink-0" />
                   <div className="flex-1 px-3 py-2.5 min-w-0 flex flex-col gap-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] text-[#6E6780]">
-                        {format12Hour(ev.startTime)}
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {ev.source === 'local' && (
+                    {isEditingThis && editingItem ? (
+                      <form onSubmit={handleSaveInlineEdit} className="flex flex-col gap-2">
+                        <input
+                          type="text"
+                          required
+                          value={editingItem.title}
+                          onChange={(e) =>
+                            setEditingItem({ ...editingItem, title: e.target.value })
+                          }
+                          placeholder="Título del evento..."
+                          className="rounded-[10px] bg-white border border-[#DCD6E6] px-2.5 py-1 text-[12px] text-[#242131] focus:border-[#5E9472] focus:outline-none"
+                        />
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="date"
+                            value={editingItem.date}
+                            onChange={(e) =>
+                              setEditingItem({ ...editingItem, date: e.target.value })
+                            }
+                            className="rounded-[10px] bg-white border border-[#DCD6E6] px-2 py-1 text-[11px] text-[#242131] focus:border-[#5E9472] focus:outline-none"
+                          />
+                          <input
+                            type="time"
+                            value={editingItem.startTime}
+                            onChange={(e) =>
+                              setEditingItem({ ...editingItem, startTime: e.target.value })
+                            }
+                            className="rounded-[10px] bg-white border border-[#DCD6E6] px-2 py-1 text-[11px] text-[#242131] focus:border-[#5E9472] focus:outline-none"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          value={editingItem.description}
+                          onChange={(e) =>
+                            setEditingItem({ ...editingItem, description: e.target.value })
+                          }
+                          placeholder="Descripción breve..."
+                          className="rounded-[10px] bg-white border border-[#DCD6E6] px-2.5 py-1 text-[11px] text-[#242131] focus:border-[#5E9472] focus:outline-none"
+                        />
+                        <div className="flex items-center justify-end gap-1.5 pt-0.5">
                           <button
                             type="button"
-                            onClick={() =>
-                              onRequestGoogleExport({
-                                title: ev.title,
-                                date: ev.date,
-                                startTime: ev.startTime,
-                                description: ev.description || '',
-                              })
-                            }
-                            title="Exportar a Google Calendar"
-                            className="text-[10px] font-label text-[#3D7251] hover:underline"
+                            onClick={() => setEditingItem(null)}
+                            className="px-2.5 py-1 rounded-full bg-[#ECE8F4] text-[#4A435C] text-[11px] font-label"
                           >
-                            + Google
+                            Cancelar
                           </button>
+                          <button
+                            type="submit"
+                            disabled={savingEdit}
+                            className="px-3 py-1 rounded-full bg-[#5E9472] text-white text-[11px] font-label font-medium hover:bg-[#4B7E5E]"
+                          >
+                            {savingEdit ? 'Guardando...' : 'Guardar'}
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-mono text-[11px] text-[#6E6780]">
+                            {format12Hour(ev.startTime)}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {ev.source === 'local' && isDirector && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => startEditingLocalEvent(ev)}
+                                  title="Editar este evento"
+                                  aria-label={`Editar ${ev.title}`}
+                                  className="inline-flex items-center justify-center w-6 h-6 rounded-full text-[#5B5273] hover:bg-[#ECE8F4] hover:text-[#242131] transition-colors"
+                                >
+                                  <span
+                                    className="material-symbols-outlined text-[14px]"
+                                    aria-hidden="true"
+                                  >
+                                    edit
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteEventWithPin(ev)}
+                                  title="Eliminar este evento"
+                                  aria-label={`Eliminar ${ev.title}`}
+                                  className="inline-flex items-center justify-center w-6 h-6 rounded-full text-[#A0485A] hover:bg-[#FCECEE] hover:text-[#7D2436] transition-colors"
+                                >
+                                  <span
+                                    className="material-symbols-outlined text-[14px]"
+                                    aria-hidden="true"
+                                  >
+                                    delete
+                                  </span>
+                                </button>
+                              </>
+                            )}
+                            {ev.source === 'local' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onRequestGoogleExport({
+                                    title: ev.title,
+                                    date: ev.date,
+                                    startTime: ev.startTime,
+                                    description: ev.description || '',
+                                  })
+                                }
+                                title="Exportar a Google Calendar"
+                                className="text-[10px] font-label text-[#3D7251] hover:underline px-0.5"
+                              >
+                                + Google
+                              </button>
+                            )}
+                            <GoogleCalendarMiniIcon />
+                          </div>
+                        </div>
+                        <p className="font-title text-[13px] leading-[18px] font-medium text-[#242131] break-words">
+                          {ev.title}
+                        </p>
+                        {ev.description && (
+                          <p className="text-[11px] leading-[15px] text-[#6E6780] line-clamp-2">
+                            {ev.description}
+                          </p>
                         )}
-                        <GoogleCalendarMiniIcon />
-                      </div>
-                    </div>
-                    <p className="font-title text-[13px] leading-[18px] font-medium text-[#242131] break-words">
-                      {ev.title}
-                    </p>
-                    {ev.description && (
-                      <p className="text-[11px] leading-[15px] text-[#6E6780] line-clamp-2">
-                        {ev.description}
-                      </p>
+                      </>
                     )}
                   </div>
                 </div>
@@ -550,6 +788,8 @@ export function AgendaSidebar({
             }
 
             const task = entry.task;
+            const isEditingThis = editingItem?.kind === 'task' && editingItem.id === task.id;
+
             return (
               <div
                 key={`cal_task_${task.id}`}
@@ -557,43 +797,134 @@ export function AgendaSidebar({
               >
                 <div className="w-2 bg-[#9F82C7] shrink-0" />
                 <div className="flex-1 px-3 py-2.5 min-w-0 flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] text-[#6E6780]">
-                      {format12Hour(task.dueTime)}
-                    </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                  {isEditingThis && editingItem ? (
+                    <form onSubmit={handleSaveInlineEdit} className="flex flex-col gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={editingItem.title}
+                        onChange={(e) =>
+                          setEditingItem({ ...editingItem, title: e.target.value })
+                        }
+                        placeholder="Título de la entrega..."
+                        className="rounded-[10px] bg-white border border-[#DCD6E6] px-2.5 py-1 text-[12px] text-[#242131] focus:border-[#7C5BA6] focus:outline-none"
+                      />
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="date"
+                          value={editingItem.date}
+                          onChange={(e) =>
+                            setEditingItem({ ...editingItem, date: e.target.value })
+                          }
+                          className="rounded-[10px] bg-white border border-[#DCD6E6] px-2 py-1 text-[11px] text-[#242131] focus:border-[#7C5BA6] focus:outline-none"
+                        />
+                        <input
+                          type="time"
+                          value={editingItem.startTime}
+                          onChange={(e) =>
+                            setEditingItem({ ...editingItem, startTime: e.target.value })
+                          }
+                          className="rounded-[10px] bg-white border border-[#DCD6E6] px-2 py-1 text-[11px] text-[#242131] focus:border-[#7C5BA6] focus:outline-none"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={editingItem.description}
+                        onChange={(e) =>
+                          setEditingItem({ ...editingItem, description: e.target.value })
+                        }
+                        placeholder="Descripción..."
+                        className="rounded-[10px] bg-white border border-[#DCD6E6] px-2.5 py-1 text-[11px] text-[#242131] focus:border-[#7C5BA6] focus:outline-none"
+                      />
+                      <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditingItem(null)}
+                          className="px-2.5 py-1 rounded-full bg-[#ECE8F4] text-[#4A435C] text-[11px] font-label"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingEdit}
+                          className="px-3 py-1 rounded-full bg-[#7C5BA6] text-white text-[11px] font-label font-medium hover:bg-[#664691]"
+                        >
+                          {savingEdit ? 'Guardando...' : 'Guardar'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-mono text-[11px] text-[#6E6780]">
+                          {format12Hour(task.dueTime)}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isDirector && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => startEditingTaskAgenda(task)}
+                                title="Editar fecha, hora o título"
+                                aria-label={`Editar ${task.title}`}
+                                className="inline-flex items-center justify-center w-6 h-6 rounded-full text-[#5B5273] hover:bg-[#ECE8F4] hover:text-[#242131] transition-colors"
+                              >
+                                <span
+                                  className="material-symbols-outlined text-[14px]"
+                                  aria-hidden="true"
+                                >
+                                  edit
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveTaskWithPin(task)}
+                                title="Quitar de la Agenda del Día"
+                                aria-label={`Quitar ${task.title} de la agenda`}
+                                className="inline-flex items-center justify-center w-6 h-6 rounded-full text-[#A0485A] hover:bg-[#FCECEE] hover:text-[#7D2436] transition-colors"
+                              >
+                                <span
+                                  className="material-symbols-outlined text-[14px]"
+                                  aria-hidden="true"
+                                >
+                                  delete
+                                </span>
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onRequestGoogleExport({
+                                title: `Entrega: ${task.title}`,
+                                date: task.dueDate || selectedDate,
+                                startTime: task.dueTime || '10:00',
+                                description: `${task.department} — ${task.description}`,
+                              })
+                            }
+                            title="Exportar fecha de tarea a Google Calendar"
+                            className="text-[10px] font-label text-[#6F5296] hover:underline px-0.5"
+                          >
+                            + Google
+                          </button>
+                          <KanbanFourDotsIcon />
+                        </div>
+                      </div>
                       <button
                         type="button"
-                        onClick={() =>
-                          onRequestGoogleExport({
-                            title: `Entrega: ${task.title}`,
-                            date: task.dueDate || selectedDate,
-                            startTime: task.dueTime || '10:00',
-                            description: `${task.department} — ${task.description}`,
-                          })
-                        }
-                        title="Exportar fecha de tarea a Google Calendar"
-                        className="text-[10px] font-label text-[#6F5296] hover:underline"
+                        onClick={() => onOpenTask(task.id)}
+                        className="text-left font-title text-[13px] leading-[18px] font-medium text-[#242131] group-hover:text-[#5B3E85] transition-colors break-words"
                       >
-                        + Google
+                        {task.title}
                       </button>
-                      <KanbanFourDotsIcon />
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenTask(task.id)}
-                    className="text-left font-title text-[13px] leading-[18px] font-medium text-[#242131] group-hover:text-[#5B3E85] transition-colors break-words"
-                  >
-                    {task.title}
-                  </button>
-                  {/* Subtle Organic Progress Bar matching the mockup */}
-                  <div className="w-full h-1.5 rounded-full bg-[#DDD7E8] overflow-hidden mt-0.5">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#A58AC9] to-[#7D61A8]"
-                      style={{ width: `${Math.max(12, Math.min(100, task.progress))}%` }}
-                    />
-                  </div>
+                      <div className="w-full h-1.5 rounded-full bg-[#DDD7E8] overflow-hidden mt-0.5">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#A58AC9] to-[#7D61A8]"
+                          style={{ width: `${Math.max(12, Math.min(100, task.progress))}%` }}
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             );
