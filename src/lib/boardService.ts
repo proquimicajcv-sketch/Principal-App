@@ -26,6 +26,7 @@ import type {
   FloralIntensity,
   MemberProfile,
   RoleColor,
+  TaskAttachment,
   TaskItem,
   TaskMilestone,
   ThemePresetId,
@@ -525,6 +526,7 @@ export async function createTaskInFirestore(payload: {
   icon: string;
   assignees: string[];
   imageUrl: string;
+  attachments?: TaskAttachment[];
   dueDate?: string;
   dueTime?: string;
   createdBy: string;
@@ -557,7 +559,7 @@ export async function createTaskInFirestore(payload: {
       { id: `m_${Date.now()}_1`, label: 'Definir alcance y responsables', done: true },
       { id: `m_${Date.now()}_2`, label: 'Revisar avances con Dirección', done: false },
     ],
-    attachments: [],
+    attachments: (payload.attachments || []).slice(0, 10),
     imageUrl: payload.imageUrl.trim().slice(0, 220000),
     commentCount: 0,
     createdBy: payload.createdBy,
@@ -639,6 +641,26 @@ export async function updateTaskCoverImage(taskId: string, imageUrl: string): Pr
   try {
     await updateDoc(doc(db, 'tasks', taskId), {
       imageUrl: imageUrl.trim().slice(0, 220000),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateTaskAttachmentsInFirestore(
+  taskId: string,
+  attachments: TaskAttachment[]
+): Promise<void> {
+  const path = `tasks/${taskId}`;
+  const bounded = attachments.slice(0, 10).map((att) => ({
+    name: att.name.trim().slice(0, 120),
+    size: att.size.trim().slice(0, 40),
+    ...(att.url ? { url: att.url.trim().slice(0, 1200) } : {}),
+  }));
+  try {
+    await updateDoc(doc(db, 'tasks', taskId), {
+      attachments: bounded,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

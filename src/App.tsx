@@ -61,6 +61,7 @@ import {
   updatePinnedAnnouncement,
   updateTaskAgendaInFirestore,
   updateTaskAssignees,
+  updateTaskAttachmentsInFirestore,
   updateTaskCoverImage,
   updateTaskMilestones,
   updateTaskStage,
@@ -113,6 +114,7 @@ import type {
   MemberProfile,
   RoleColor,
   RoleItem,
+  TaskAttachment,
   TaskItem,
   ThemePresetId,
 } from './types/board';
@@ -1542,6 +1544,7 @@ export default function App() {
     imageUrl: string;
     dueDate?: string;
     dueTime?: string;
+    attachments?: TaskAttachment[];
   }) => {
     if (isFirebaseConnected && user) {
       await createTaskInFirestore({ ...payload, createdBy: user.uid });
@@ -1571,7 +1574,7 @@ export default function App() {
         { id: `m_${Date.now()}_1`, label: 'Definir alcance y responsables', done: true },
         { id: `m_${Date.now()}_2`, label: 'Revisar avances con Dirección', done: false },
       ],
-      attachments: [],
+      attachments: payload.attachments || [],
       imageUrl: payload.imageUrl.trim(),
       commentCount: 0,
       createdBy: activeProfile.uid,
@@ -1601,6 +1604,19 @@ export default function App() {
       ...prev,
       tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, imageUrl } : t)),
     }));
+  };
+
+  const handleUpdateTaskAttachments = async (taskId: string, attachments: TaskAttachment[]) => {
+    if (isFirebaseConnected) {
+      await updateTaskAttachmentsInFirestore(taskId, attachments);
+      showToast('Enlaces y documentos actualizados.');
+      return;
+    }
+    updateLocal((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, attachments } : t)),
+    }));
+    showToast('Enlaces y documentos actualizados.');
   };
 
   const handleDeleteTask = async (taskId: string) => {
@@ -2651,6 +2667,7 @@ export default function App() {
         onAddMilestone={handleAddMilestone}
         onUpdateAssignees={handleUpdateTaskAssignees}
         onUpdateCoverImage={handleUpdateTaskCoverImage}
+        onUpdateAttachments={handleUpdateTaskAttachments}
         onDeleteTask={handleDeleteTask}
         onSendMessage={handleSendTaskMessage}
         onRequestDirectorUnlock={handleRequestDirectorUnlock}

@@ -54,12 +54,25 @@ export function PebbleCard({ task, membersById, onOpen, onDragStart }: PebbleCar
       <div className="pt-1 flex flex-col gap-1">
         <OrganicTwig percent={task.progress} variant="compact" />
         <div className="flex items-center justify-between pt-1">
-          <span className="inline-flex items-center gap-1 font-mono text-[11px] leading-[16px] text-pebble-muted tabular-nums">
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-              chat_bubble_outline
+          <div className="inline-flex items-center gap-2.5">
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] leading-[16px] text-pebble-muted tabular-nums">
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                chat_bubble_outline
+              </span>
+              {task.commentCount}
             </span>
-            {task.commentCount}
-          </span>
+            {task.attachments.length > 0 && (
+              <span
+                title={`${task.attachments.length} ${task.attachments.length === 1 ? 'enlace adjunto' : 'enlaces adjuntos'}`}
+                className="inline-flex items-center gap-0.5 font-mono text-[11px] leading-[16px] text-deep-purple tabular-nums"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  link
+                </span>
+                {task.attachments.length}
+              </span>
+            )}
+          </div>
 
           <div className="flex items-center justify-center">
             {task.assignees.slice(0, 4).map((memberId, index) => {

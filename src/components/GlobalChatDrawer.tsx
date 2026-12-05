@@ -9,6 +9,7 @@ import {
   extractImageUrlFromText,
   isLikelyImageUrl,
 } from '../lib/imageUtils';
+import { extractLinksFromText, normalizeExternalUrl } from '../lib/linkUtils';
 import { getSelfBubbleClasses } from '../lib/themes';
 import type {
   GlobalMessageItem,
@@ -16,6 +17,7 @@ import type {
   MemberProfile,
 } from '../types/board';
 import { Avatar } from './Avatar';
+import { LinkCard } from './LinkCard';
 import { MentionText } from './MentionText';
 
 interface GlobalChatDrawerProps {
@@ -89,6 +91,9 @@ export function GlobalChatDrawer({
 }: GlobalChatDrawerProps) {
   const [draft, setDraft] = useState('');
   const [showImageBar, setShowImageBar] = useState(false);
+  const [showLinkBar, setShowLinkBar] = useState(false);
+  const [driveLinkUrl, setDriveLinkUrl] = useState('');
+  const [driveLinkLabel, setDriveLinkLabel] = useState('');
   const [showMedalTray, setShowMedalTray] = useState(false);
   const [medalTrayTab, setMedalTrayTab] = useState<'ai_medal' | 'icon'>('ai_medal');
   const [selectedMedal, setSelectedMedal] = useState<MedalCatalogItem | null>(null);
@@ -123,27 +128,40 @@ export function GlobalChatDrawer({
   if (!open) return null;
 
   const detectedInlineUrl = extractImageUrlFromText(draft);
+  const normalizedDraftDriveLink = normalizeExternalUrl(driveLinkUrl);
+  const detectedDraftLinks = extractLinksFromText(draft, detectedInlineUrl || undefined);
   const selfBubbleClasses = getSelfBubbleClasses(currentMember.bubbleColor);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = draft.trim();
     const explicitUrl = imageUrl.trim();
-    if (!trimmed && !explicitUrl && !selectedMedal) return;
+    const attachedLink = normalizeExternalUrl(driveLinkUrl);
+    if (!trimmed && !explicitUrl && !selectedMedal && !attachedLink) return;
 
     const finalImg = explicitUrl || detectedInlineUrl || '';
     const recipient = members.find((m) => m.uid === medalRecipientId);
     const chosenMedal = selectedMedal ?? undefined;
+    const linkLabel = driveLinkLabel.trim();
+
+    let combinedText = trimmed;
+    if (attachedLink) {
+      const linkChunk = linkLabel ? `${linkLabel}: ${attachedLink}` : attachedLink;
+      combinedText = combinedText ? `${combinedText}\n${linkChunk}` : linkChunk;
+    }
 
     setDraft('');
     setImageUrl('');
+    setDriveLinkUrl('');
+    setDriveLinkLabel('');
     setSelectedMedal(null);
     setShowImageBar(false);
+    setShowLinkBar(false);
     setShowMedalTray(false);
 
     await onSendMessage({
       text:
-        trimmed ||
+        combinedText ||
         (chosenMedal
           ? recipient
             ? `¡Felicitaciones ${recipient.handle}! ${chosenMedal.subtitle}.`
@@ -608,11 +626,17 @@ export function GlobalChatDrawer({
                         </form>
                       ) : (
                         msg.text && (
-                          <p className="font-body text-[12px] leading-[18px] break-words">
+                          <p className="font-body text-[12px] leading-[18px] break-words whitespace-pre-line">
                             <MentionText text={msg.text} />
                           </p>
                         )
                       )}
+
+                      {/* Rich Clickable Google Drive / Web Link Cards */}
+                      {!isEditingThis &&
+                        extractLinksFromText(msg.text, displayImage || undefined).map((link) => (
+                          <LinkCard key={link.url} url={link.url} variant="dark" />
+                        ))}
 
                       {displayImage && !imgBroken && (
                         <button
@@ -806,6 +830,76 @@ export function GlobalChatDrawer({
           </div>
         )}
 
+        {/* Live Google Drive / External Link Preview */}
+        {(normalizedDraftDriveLink || detectedDraftLinks.length > 0) && (
+          <div className="mx-4 mb-2 shrink-0">
+            <LinkCard
+              url={normalizedDraftDriveLink || detectedDraftLinks[0].url}
+              title={driveLinkLabel.trim() || undefined}
+              variant="dark"
+              onRemove={
+                normalizedDraftDriveLink
+                  ? () => {
+                      setDriveLinkUrl('');
+                      setDriveLinkLabel('');
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        )}
+
+        {/* Google Drive / Web Link Attachment Bar */}
+        {showLinkBar && (
+          <div className="mx-4 mb-2 flex flex-col gap-2 p-2.5 rounded-[16px] bg-surface-container-high border border-sage-green/60 shrink-0">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="font-label text-[11px] text-sage-green font-medium flex items-center gap-1">
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  add_to_drive
+                </span>
+                <span>Compartir enlace de Google Drive o documento</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowLinkBar(false)}
+                className="text-soft-lilac hover:text-on-surface"
+                aria-label="Cerrar barra de enlace"
+              >
+                <span className="material-symbols-outlined text-[15px]">close</span>
+              </button>
+            </div>
+            <input
+              type="url"
+              value={driveLinkUrl}
+              onChange={(e) => setDriveLinkUrl(e.target.value)}
+              placeholder="Pega enlace de Google Drive, Docs, Sheets o web..."
+              aria-label="URL de Google Drive o enlace web"
+              className="w-full rounded-full bg-surface-container border border-outline-variant px-3.5 py-1.5 text-[12px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none"
+            />
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={driveLinkLabel}
+                onChange={(e) => setDriveLinkLabel(e.target.value)}
+                placeholder="Título opcional (ej. Carpeta Actas 2026)"
+                aria-label="Título del enlace"
+                className="flex-1 rounded-full bg-surface-container border border-outline-variant px-3.5 py-1.5 text-[12px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={!normalizedDraftDriveLink}
+                onClick={() => {
+                  const fakeEvent = { preventDefault: () => {} } as FormEvent;
+                  void handleSubmit(fakeEvent);
+                }}
+                className="px-3.5 py-1.5 rounded-full bg-secondary text-on-secondary font-label text-[11px] font-medium hover:bg-primary-soft transition-colors disabled:opacity-50 whitespace-nowrap"
+              >
+                Enviar enlace
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Composer Footer */}
         <form
           onSubmit={handleSubmit}
@@ -816,6 +910,7 @@ export function GlobalChatDrawer({
             onClick={() => {
               setShowMedalTray((v) => !v);
               setShowImageBar(false);
+              setShowLinkBar(false);
             }}
             title="Enviar Medalla IA o Icono"
             aria-label="Enviar Medalla IA o Icono"
@@ -833,7 +928,28 @@ export function GlobalChatDrawer({
           <button
             type="button"
             onClick={() => {
+              setShowLinkBar((v) => !v);
+              setShowImageBar(false);
+              setShowMedalTray(false);
+            }}
+            title="Compartir enlace de Google Drive o documento"
+            aria-label="Compartir enlace de Google Drive o documento"
+            className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
+              showLinkBar
+                ? 'bg-secondary text-on-secondary'
+                : 'bg-surface-container text-[#79B4FF] hover:bg-secondary hover:text-on-secondary'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+              add_link
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setShowImageBar((v) => !v);
+              setShowLinkBar(false);
               setShowMedalTray(false);
             }}
             title="Enviar imagen o URL"
@@ -853,7 +969,7 @@ export function GlobalChatDrawer({
             type="text"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Escribir mensaje o pegar URL..."
+            placeholder="Mensaje, enlace de Drive o URL..."
             aria-label="Escribir anuncio al equipo"
             className="flex-1 min-w-0 rounded-full bg-surface-container border border-outline-variant px-3.5 py-2 text-[13px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none"
           />

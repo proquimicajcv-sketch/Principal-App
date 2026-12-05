@@ -15,14 +15,17 @@ import {
   extractImageUrlFromText,
   isLikelyImageUrl,
 } from '../lib/imageUtils';
+import { describeLink, extractLinksFromText, normalizeExternalUrl } from '../lib/linkUtils';
 import { getSelfBubbleClasses } from '../lib/themes';
 import type {
   ColumnId,
   MemberProfile,
+  TaskAttachment,
   TaskItem,
   TaskMessageItem,
 } from '../types/board';
 import { Avatar } from './Avatar';
+import { LinkCard } from './LinkCard';
 import { MentionText } from './MentionText';
 import { OrganicTwig } from './OrganicTwig';
 
@@ -42,6 +45,7 @@ interface TaskDetailModalProps {
   onAddMilestone: (task: TaskItem, label: string) => Promise<void>;
   onUpdateAssignees: (taskId: string, assignees: string[]) => Promise<void>;
   onUpdateCoverImage: (taskId: string, imageUrl: string) => Promise<void>;
+  onUpdateAttachments: (taskId: string, attachments: TaskAttachment[]) => Promise<void>;
   onDeleteTask: (taskId: string) => Promise<void>;
   onSendMessage: (payload: {
     taskId: string;
@@ -82,6 +86,7 @@ export function TaskDetailModal({
   onAddMilestone,
   onUpdateAssignees,
   onUpdateCoverImage,
+  onUpdateAttachments,
   onDeleteTask,
   onSendMessage,
   onRequestDirectorUnlock,
@@ -94,11 +99,17 @@ export function TaskDetailModal({
   const [firestoreMessages, setFirestoreMessages] = useState<TaskMessageItem[]>([]);
   const [commentText, setCommentText] = useState('');
   const [showImageBar, setShowImageBar] = useState(false);
+  const [showLinkBar, setShowLinkBar] = useState(false);
+  const [threadLinkUrl, setThreadLinkUrl] = useState('');
+  const [threadLinkLabel, setThreadLinkLabel] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [showMentionPicker, setShowMentionPicker] = useState(false);
   const [showAssigneeEditor, setShowAssigneeEditor] = useState(false);
   const [newMilestone, setNewMilestone] = useState('');
   const [showMilestoneInput, setShowMilestoneInput] = useState(false);
+  const [showAddTaskLink, setShowAddTaskLink] = useState(false);
+  const [taskLinkUrl, setTaskLinkUrl] = useState('');
+  const [taskLinkLabel, setTaskLinkLabel] = useState('');
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [uploading, setUploading] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
@@ -210,25 +221,60 @@ export function TaskDetailModal({
   ).length;
 
   const detectedInlineUrl = extractImageUrlFromText(commentText);
+  const normalizedThreadLink = normalizeExternalUrl(threadLinkUrl);
+  const detectedThreadLinks = extractLinksFromText(commentText, detectedInlineUrl || undefined);
+  const normalizedTaskLink = normalizeExternalUrl(taskLinkUrl);
 
   const handleSubmitMessage = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = commentText.trim();
     const explicitUrl = imageUrl.trim();
-    if (!trimmed && !explicitUrl) return;
+    const attachedLink = normalizeExternalUrl(threadLinkUrl);
+    if (!trimmed && !explicitUrl && !attachedLink) return;
 
     const resolvedImg = explicitUrl || detectedInlineUrl || '';
+    const linkLabel = threadLinkLabel.trim();
+    let finalText = trimmed;
+    if (attachedLink) {
+      const linkChunk = linkLabel ? `${linkLabel}: ${attachedLink}` : attachedLink;
+      finalText = finalText ? `${finalText}\n${linkChunk}` : linkChunk;
+    }
+
     setCommentText('');
     setImageUrl('');
+    setThreadLinkUrl('');
+    setThreadLinkLabel('');
     setShowImageBar(false);
+    setShowLinkBar(false);
     setShowMentionPicker(false);
 
     await onSendMessage({
       taskId: task.id,
-      text: trimmed,
+      text: finalText,
       imageUrl: resolvedImg,
       imageAlt: resolvedImg ? 'Imagen compartida en el hilo' : '',
     });
+  };
+
+  const handleAddTaskDriveLink = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!normalizedTaskLink) return;
+    const info = describeLink(normalizedTaskLink);
+    const nextAttachment: TaskAttachment = {
+      name: taskLinkLabel.trim() || info?.providerLabel || 'Enlace de Drive',
+      size: info?.providerLabel || 'Enlace',
+      url: normalizedTaskLink,
+    };
+    const nextList = [...task.attachments, nextAttachment].slice(0, 10);
+    setTaskLinkUrl('');
+    setTaskLinkLabel('');
+    setShowAddTaskLink(false);
+    await onUpdateAttachments(task.id, nextList);
+  };
+
+  const handleRemoveTaskAttachment = async (idx: number) => {
+    const nextList = task.attachments.filter((_, i) => i !== idx);
+    await onUpdateAttachments(task.id, nextList);
   };
 
   const handleAttachUrl = async () => {
@@ -524,30 +570,109 @@ export function TaskDetailModal({
               )}
             </div>
 
-            {/* Attachments */}
-            {task.attachments.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {task.attachments.map((file) => (
-                  <div
-                    key={file.name}
-                    className="inline-flex items-center gap-2 px-4 py-1.5 rounded-[18px] bg-surface/5 border border-sage-green"
+            {/* Attachments & Google Drive Links */}
+            <div className="flex flex-col gap-2 pt-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-[11px] font-medium uppercase tracking-wider text-pebble-muted flex items-center gap-1">
+                  <span className="material-symbols-outlined text-[15px] text-deep-purple" aria-hidden="true">
+                    add_to_drive
+                  </span>
+                  <span>Documentos y Enlaces Drive ({task.attachments.length})</span>
+                </span>
+                {!isLockedForNonAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddTaskLink((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-label font-medium text-deep-purple hover:underline"
                   >
-                    <span
-                      className="material-symbols-outlined text-deep-purple text-[18px]"
-                      aria-hidden="true"
-                    >
-                      description
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      {showAddTaskLink ? 'close' : 'add_link'}
                     </span>
-                    <span className="font-body text-[12px] leading-[18px] text-on-pebble-card">
-                      {file.name}
-                    </span>
-                    <span className="font-mono text-[11px] leading-[16px] text-pebble-muted tabular-nums">
-                      {file.size}
-                    </span>
-                  </div>
-                ))}
+                    <span>{showAddTaskLink ? 'Cerrar' : 'Agregar enlace Drive'}</span>
+                  </button>
+                )}
               </div>
-            )}
+
+              {showAddTaskLink && !isLockedForNonAdmin && (
+                <form
+                  onSubmit={handleAddTaskDriveLink}
+                  className="rounded-[16px] bg-white/85 border border-sage-green p-2.5 flex flex-col gap-2"
+                >
+                  <input
+                    type="url"
+                    required
+                    value={taskLinkUrl}
+                    onChange={(e) => setTaskLinkUrl(e.target.value)}
+                    placeholder="Pega URL de Google Drive, Docs, Sheets o web..."
+                    className="rounded-full bg-white border border-sage-green/70 px-3 py-1.5 text-[12px] text-on-pebble-card placeholder:text-pebble-muted/60 focus:outline-none focus:border-primary"
+                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={taskLinkLabel}
+                      onChange={(e) => setTaskLinkLabel(e.target.value)}
+                      placeholder="Nombre opcional (ej. Planilla de Notas)"
+                      className="flex-1 rounded-full bg-white border border-sage-green/70 px-3 py-1.5 text-[12px] text-on-pebble-card placeholder:text-pebble-muted/60 focus:outline-none focus:border-primary"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!normalizedTaskLink}
+                      className="px-3.5 py-1.5 rounded-full bg-primary text-on-primary text-[11px] font-label font-medium hover:bg-deep-purple transition-colors disabled:opacity-50"
+                    >
+                      Guardar
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {task.attachments.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  {task.attachments.map((file, idx) =>
+                    file.url ? (
+                      <LinkCard
+                        key={`${file.url}_${idx}`}
+                        url={file.url}
+                        title={file.name}
+                        variant="light"
+                        onRemove={
+                          !isLockedForNonAdmin ? () => handleRemoveTaskAttachment(idx) : undefined
+                        }
+                      />
+                    ) : (
+                      <div
+                        key={`${file.name}_${idx}`}
+                        className="inline-flex items-center justify-between gap-2 px-3.5 py-1.5 rounded-[16px] bg-surface/5 border border-sage-green"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="material-symbols-outlined text-deep-purple text-[18px]"
+                            aria-hidden="true"
+                          >
+                            description
+                          </span>
+                          <span className="font-body text-[12px] leading-[18px] text-on-pebble-card truncate">
+                            {file.name}
+                          </span>
+                          <span className="font-mono text-[11px] leading-[16px] text-pebble-muted tabular-nums shrink-0">
+                            {file.size}
+                          </span>
+                        </div>
+                        {!isLockedForNonAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveTaskAttachment(idx)}
+                            aria-label={`Quitar ${file.name}`}
+                            className="text-pebble-muted hover:text-[#9E2A2B]"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">close</span>
+                          </button>
+                        )}
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* Admin Assignee Selector */}
             {isAdmin && showAssigneeEditor && (
@@ -893,18 +1018,27 @@ export function TaskDetailModal({
                         </div>
                       )}
 
-                      {msg.attachment && (
-                        <div
-                          className={`inline-flex items-center gap-1.5 font-mono text-[11px] leading-[16px] ${
-                            isSelf ? 'opacity-90' : 'text-sage-green'
-                          }`}
-                        >
-                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                            attach_file
-                          </span>
-                          <span className="truncate">{msg.attachment}</span>
-                        </div>
-                      )}
+                      {msg.attachment &&
+                        (normalizeExternalUrl(msg.attachment) ? (
+                          <LinkCard url={msg.attachment} variant="dark" />
+                        ) : (
+                          <div
+                            className={`inline-flex items-center gap-1.5 font-mono text-[11px] leading-[16px] ${
+                              isSelf ? 'opacity-90' : 'text-sage-green'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                              attach_file
+                            </span>
+                            <span className="truncate">{msg.attachment}</span>
+                          </div>
+                        ))}
+
+                      {/* Rich Clickable Google Drive / Web Link Cards detected in message text */}
+                      {!isEditingThis &&
+                        extractLinksFromText(msg.text, displayImage || undefined).map((link) => (
+                          <LinkCard key={link.url} url={link.url} variant="dark" />
+                        ))}
                     </div>
                   </div>
                 </div>
@@ -929,6 +1063,75 @@ export function TaskDetailModal({
                 <p className="text-[11px] text-soft-lilac truncate">
                   {imageUrl.trim() || detectedInlineUrl}
                 </p>
+              </div>
+            </div>
+          )}
+
+          {/* Live Google Drive / External Link Preview while composing */}
+          {(normalizedThreadLink || detectedThreadLinks.length > 0) && (
+            <div className="shrink-0">
+              <LinkCard
+                url={normalizedThreadLink || detectedThreadLinks[0].url}
+                title={threadLinkLabel.trim() || undefined}
+                variant="dark"
+                onRemove={
+                  normalizedThreadLink
+                    ? () => {
+                        setThreadLinkUrl('');
+                        setThreadLinkLabel('');
+                      }
+                    : undefined
+                }
+              />
+            </div>
+          )}
+
+          {/* Google Drive / Web Link Popover Bar */}
+          {showLinkBar && (
+            <div className="flex flex-col gap-2 p-2.5 rounded-[18px] bg-surface-container-high border border-sage-green/60 shrink-0">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="font-label text-[11px] text-sage-green font-medium flex items-center gap-1">
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    add_to_drive
+                  </span>
+                  <span>Compartir enlace de Google Drive o documento</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowLinkBar(false)}
+                  className="text-soft-lilac hover:text-on-surface"
+                >
+                  <span className="material-symbols-outlined text-[15px]">close</span>
+                </button>
+              </div>
+              <input
+                type="url"
+                value={threadLinkUrl}
+                onChange={(e) => setThreadLinkUrl(e.target.value)}
+                placeholder="Pega enlace de Google Drive, Docs, Sheets o web..."
+                aria-label="Pegar enlace de Google Drive"
+                className="w-full rounded-full bg-surface-container border border-outline-variant px-4 py-1.5 text-[12px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none"
+              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={threadLinkLabel}
+                  onChange={(e) => setThreadLinkLabel(e.target.value)}
+                  placeholder="Título opcional (ej. Carpeta Evidencias)"
+                  aria-label="Título del enlace"
+                  className="flex-1 rounded-full bg-surface-container border border-outline-variant px-4 py-1.5 text-[12px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={!normalizedThreadLink}
+                  onClick={() => {
+                    const fakeEvent = { preventDefault: () => {} } as FormEvent;
+                    void handleSubmitMessage(fakeEvent);
+                  }}
+                  className="px-3.5 py-1.5 rounded-full bg-secondary text-on-secondary font-label text-[11px] font-medium whitespace-nowrap hover:opacity-90 disabled:opacity-50"
+                >
+                  Enviar enlace
+                </button>
               </div>
             </div>
           )}
@@ -985,14 +1188,36 @@ export function TaskDetailModal({
             </div>
           )}
 
-          {/* Composer with Image/URL, Clip & @ Mention */}
+          {/* Composer with Drive Link, Image/URL, Clip & @ Mention */}
           <form
             onSubmit={handleSubmitMessage}
             className="pt-3 border-t border-outline-variant flex items-center gap-1.5 shrink-0"
           >
             <button
               type="button"
-              onClick={() => setShowImageBar((v) => !v)}
+              onClick={() => {
+                setShowLinkBar((v) => !v);
+                setShowImageBar(false);
+              }}
+              title="Compartir enlace de Google Drive o documento"
+              aria-label="Compartir enlace de Google Drive o documento"
+              className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
+                showLinkBar
+                  ? 'bg-secondary text-on-secondary'
+                  : 'bg-surface-container-high text-[#79B4FF] hover:bg-secondary hover:text-on-secondary'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                add_link
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowImageBar((v) => !v);
+                setShowLinkBar(false);
+              }}
               title="Adjuntar imagen o URL"
               aria-label="Adjuntar imagen o URL"
               className={`inline-flex items-center justify-center w-9 h-9 rounded-full border border-outline-variant transition-colors shrink-0 ${
@@ -1041,7 +1266,7 @@ export function TaskDetailModal({
               type="text"
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
-              placeholder="Escribe o pega URL de imagen..."
+              placeholder="Escribe o pega enlace de Drive..."
               aria-label="Escribir comentario en el hilo"
               className="flex-1 min-w-0 rounded-full bg-surface-container-high border border-outline-variant px-4 py-2 text-[12px] text-on-surface placeholder:text-soft-lilac/60 focus:border-sage-green focus:outline-none"
             />

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { AVAILABLE_ICONS, COLUMNS } from '../data/initialData';
 import { compressImageFileToDataUrl, isLikelyImageUrl } from '../lib/imageUtils';
-import type { ColumnId, MemberProfile, RoleItem } from '../types/board';
+import { describeLink, normalizeExternalUrl } from '../lib/linkUtils';
+import type { ColumnId, MemberProfile, RoleItem, TaskAttachment } from '../types/board';
 import { Avatar } from './Avatar';
+import { LinkCard } from './LinkCard';
 
 interface NewTaskModalProps {
   open: boolean;
@@ -21,6 +23,7 @@ interface NewTaskModalProps {
     icon: string;
     assignees: string[];
     imageUrl: string;
+    attachments?: TaskAttachment[];
     dueDate?: string;
     dueTime?: string;
   }) => Promise<void>;
@@ -44,6 +47,8 @@ export function NewTaskModal({
   const [icon, setIcon] = useState('spa');
   const [assignees, setAssignees] = useState<string[]>([currentUserId]);
   const [imageUrl, setImageUrl] = useState('');
+  const [driveLinkUrl, setDriveLinkUrl] = useState('');
+  const [driveLinkTitle, setDriveLinkTitle] = useState('');
   const [dueDate, setDueDate] = useState(defaultDate);
   const [dueTime, setDueTime] = useState('10:00');
   const [saving, setSaving] = useState(false);
@@ -87,12 +92,24 @@ export function NewTaskModal({
     if (fileRef.current) fileRef.current.value = '';
   };
 
+  const normalizedDriveLink = normalizeExternalUrl(driveLinkUrl);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmedTitle = title.trim();
     if (!trimmedTitle) return;
     setSaving(true);
     try {
+      const initialAttachments: TaskAttachment[] = [];
+      if (normalizedDriveLink) {
+        const info = describeLink(normalizedDriveLink);
+        initialAttachments.push({
+          name: driveLinkTitle.trim() || info?.providerLabel || 'Enlace de Drive',
+          size: info?.providerLabel || 'Enlace',
+          url: normalizedDriveLink,
+        });
+      }
+
       await onCreate({
         title: trimmedTitle,
         subtitle: subtitle.trim() || 'Nueva gestión asignada',
@@ -103,6 +120,7 @@ export function NewTaskModal({
         icon,
         assignees,
         imageUrl: imageUrl.trim(),
+        attachments: initialAttachments,
         dueDate: dueDate.trim() || undefined,
         dueTime: dueTime.trim() || undefined,
       });
@@ -110,6 +128,8 @@ export function NewTaskModal({
       setSubtitle('');
       setDescription('');
       setImageUrl('');
+      setDriveLinkUrl('');
+      setDriveLinkTitle('');
       setIcon('spa');
       setAssignees([currentUserId]);
       onClose();
@@ -295,6 +315,43 @@ export function NewTaskModal({
                   className="w-full h-24 object-cover"
                 />
               </div>
+            )}
+          </div>
+
+          {/* Optional Google Drive / Document Link */}
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label text-[11px] text-soft-lilac flex items-center gap-1">
+              <span className="material-symbols-outlined text-[15px] text-sage-green" aria-hidden="true">
+                add_to_drive
+              </span>
+              <span>Enlace de Google Drive o documento (opcional)</span>
+            </label>
+            <input
+              type="url"
+              value={driveLinkUrl}
+              onChange={(e) => setDriveLinkUrl(e.target.value)}
+              placeholder="https://drive.google.com/... o Google Docs / Sheets"
+              className="rounded-full bg-surface-container border border-outline-variant px-4 py-1.5 text-[12px] text-on-surface placeholder:text-soft-lilac/50 focus:border-sage-green focus:outline-none"
+            />
+            {driveLinkUrl.trim() && (
+              <input
+                type="text"
+                value={driveLinkTitle}
+                onChange={(e) => setDriveLinkTitle(e.target.value)}
+                placeholder="Nombre del documento o carpeta (opcional)"
+                className="rounded-full bg-surface-container border border-outline-variant px-4 py-1.5 text-[12px] text-on-surface placeholder:text-soft-lilac/50 focus:border-sage-green focus:outline-none"
+              />
+            )}
+            {normalizedDriveLink && (
+              <LinkCard
+                url={normalizedDriveLink}
+                title={driveLinkTitle.trim() || undefined}
+                variant="dark"
+                onRemove={() => {
+                  setDriveLinkUrl('');
+                  setDriveLinkTitle('');
+                }}
+              />
             )}
           </div>
 
