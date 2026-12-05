@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { AVAILABLE_ICONS, COLUMNS } from '../data/initialData';
+import { uploadDocumentFile } from '../lib/fileStorage';
 import { compressImageFileToDataUrl, isLikelyImageUrl } from '../lib/imageUtils';
 import { describeLink, normalizeExternalUrl } from '../lib/linkUtils';
-import type { ColumnId, MemberProfile, RoleItem, TaskAttachment } from '../types/board';
+import type {
+  ColumnId,
+  MemberProfile,
+  RoleItem,
+  SharedFileRef,
+  TaskAttachment,
+} from '../types/board';
 import { Avatar } from './Avatar';
+import { DocumentCard } from './DocumentCard';
 import { LinkCard } from './LinkCard';
 
 interface NewTaskModalProps {
@@ -11,9 +19,11 @@ interface NewTaskModalProps {
   defaultColumn: ColumnId;
   defaultDate?: string;
   currentUserId: string;
+  isFirebaseConnected: boolean;
   members: MemberProfile[];
   roles: RoleItem[];
   onClose: () => void;
+  onNotify?: (msg: string) => void;
   onCreate: (payload: {
     title: string;
     subtitle: string;
@@ -34,9 +44,11 @@ export function NewTaskModal({
   defaultColumn,
   defaultDate = '2026-12-04',
   currentUserId,
+  isFirebaseConnected,
   members,
   roles,
   onClose,
+  onNotify,
   onCreate,
 }: NewTaskModalProps) {
   const [title, setTitle] = useState('');
@@ -49,10 +61,13 @@ export function NewTaskModal({
   const [imageUrl, setImageUrl] = useState('');
   const [driveLinkUrl, setDriveLinkUrl] = useState('');
   const [driveLinkTitle, setDriveLinkTitle] = useState('');
+  const [uploadedFiles, setUploadedFiles] = useState<SharedFileRef[]>([]);
+  const [uploadingFile, setUploadingFile] = useState(false);
   const [dueDate, setDueDate] = useState(defaultDate);
   const [dueTime, setDueTime] = useState('10:00');
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const docUploadRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setColumn(defaultColumn);
@@ -92,6 +107,26 @@ export function NewTaskModal({
     if (fileRef.current) fileRef.current.value = '';
   };
 
+  const handleUploadDocument = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingFile(true);
+    try {
+      const uploaded = await uploadDocumentFile(file, {
+        isFirebaseConnected,
+        uploadedBy: currentUserId,
+      });
+      setUploadedFiles((prev) => [...prev, uploaded].slice(0, 8));
+    } catch (err) {
+      onNotify?.(
+        err instanceof Error ? err.message : 'No se pudo subir el documento.'
+      );
+    } finally {
+      setUploadingFile(false);
+      if (docUploadRef.current) docUploadRef.current.value = '';
+    }
+  };
+
   const normalizedDriveLink = normalizeExternalUrl(driveLinkUrl);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -100,7 +135,13 @@ export function NewTaskModal({
     if (!trimmedTitle) return;
     setSaving(true);
     try {
-      const initialAttachments: TaskAttachment[] = [];
+      const initialAttachments: TaskAttachment[] = uploadedFiles.map((f) => ({
+        name: f.name,
+        size: f.sizeLabel,
+        fileId: f.fileId,
+        mimeType: f.mimeType,
+        sizeBytes: f.sizeBytes,
+      }));
       if (normalizedDriveLink) {
         const info = describeLink(normalizedDriveLink);
         initialAttachments.push({
@@ -120,7 +161,7 @@ export function NewTaskModal({
         icon,
         assignees,
         imageUrl: imageUrl.trim(),
-        attachments: initialAttachments,
+        attachments: initialAttachments.slice(0, 10),
         dueDate: dueDate.trim() || undefined,
         dueTime: dueTime.trim() || undefined,
       });
@@ -130,6 +171,7 @@ export function NewTaskModal({
       setImageUrl('');
       setDriveLinkUrl('');
       setDriveLinkTitle('');
+      setUploadedFiles([]);
       setIcon('spa');
       setAssignees([currentUserId]);
       onClose();
@@ -318,19 +360,57 @@ export function NewTaskModal({
             )}
           </div>
 
-          {/* Optional Google Drive / Document Link */}
-          <div className="flex flex-col gap-1.5">
-            <label className="font-label text-[11px] text-soft-lilac flex items-center gap-1">
-              <span className="material-symbols-outlined text-[15px] text-sage-green" aria-hidden="true">
-                add_to_drive
-              </span>
-              <span>Enlace de Google Drive o documento (opcional)</span>
-            </label>
+          {/* Optional Document Upload & Google Drive Link */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="font-label text-[11px] text-soft-lilac flex items-center gap-1">
+                <span className="material-symbols-outlined text-[15px] text-sage-green" aria-hidden="true">
+                  folder_open
+                </span>
+                <span>Documentos o enlaces de Google Drive (opcional)</span>
+              </label>
+              <label
+                className={`cursor-pointer inline-flex items-center gap-1 px-3 py-1 rounded-full bg-secondary/25 text-sage-green border border-sage-green/45 hover:bg-secondary/40 text-[11px] font-label font-medium transition-colors ${
+                  uploadingFile ? 'opacity-60 pointer-events-none' : ''
+                }`}
+              >
+                <span
+                  className={`material-symbols-outlined text-[14px] ${uploadingFile ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                >
+                  {uploadingFile ? 'progress_activity' : 'upload_file'}
+                </span>
+                <span>{uploadingFile ? 'Subiendo...' : 'Subir archivo'}</span>
+                <input
+                  ref={docUploadRef}
+                  type="file"
+                  onChange={handleUploadDocument}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {uploadedFiles.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                {uploadedFiles.map((f, idx) => (
+                  <DocumentCard
+                    key={`${f.fileId}_${idx}`}
+                    file={f}
+                    isFirebaseConnected={isFirebaseConnected}
+                    variant="dark"
+                    onRemove={() =>
+                      setUploadedFiles((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                  />
+                ))}
+              </div>
+            )}
+
             <input
               type="url"
               value={driveLinkUrl}
               onChange={(e) => setDriveLinkUrl(e.target.value)}
-              placeholder="https://drive.google.com/... o Google Docs / Sheets"
+              placeholder="O pega enlace de Google Drive, Docs, Sheets..."
               className="rounded-full bg-surface-container border border-outline-variant px-4 py-1.5 text-[12px] text-on-surface placeholder:text-soft-lilac/50 focus:border-sage-green focus:outline-none"
             />
             {driveLinkUrl.trim() && (

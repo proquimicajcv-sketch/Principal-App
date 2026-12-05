@@ -26,6 +26,7 @@ import type {
   FloralIntensity,
   MemberProfile,
   RoleColor,
+  SharedFileRef,
   TaskAttachment,
   TaskItem,
   TaskMilestone,
@@ -654,9 +655,12 @@ export async function updateTaskAttachmentsInFirestore(
 ): Promise<void> {
   const path = `tasks/${taskId}`;
   const bounded = attachments.slice(0, 10).map((att) => ({
-    name: att.name.trim().slice(0, 120),
+    name: att.name.trim().slice(0, 140),
     size: att.size.trim().slice(0, 40),
     ...(att.url ? { url: att.url.trim().slice(0, 1200) } : {}),
+    ...(att.fileId ? { fileId: att.fileId.trim().slice(0, 128) } : {}),
+    ...(att.mimeType ? { mimeType: att.mimeType.trim().slice(0, 120) } : {}),
+    ...(typeof att.sizeBytes === 'number' ? { sizeBytes: att.sizeBytes } : {}),
   }));
   try {
     await updateDoc(doc(db, 'tasks', taskId), {
@@ -713,6 +717,7 @@ export async function sendTaskThreadMessage(payload: {
   imageUrl?: string;
   imageAlt?: string;
   attachment?: string;
+  fileAttachment?: SharedFileRef;
   audioUrl?: string;
   audioDurationSec?: number;
 }): Promise<void> {
@@ -734,6 +739,16 @@ export async function sendTaskThreadMessage(payload: {
     attachment: (payload.attachment || '').trim().slice(0, 160),
     createdAt: serverTimestamp(),
   };
+
+  if (payload.fileAttachment) {
+    msgData.fileAttachment = {
+      fileId: payload.fileAttachment.fileId.slice(0, 128),
+      name: payload.fileAttachment.name.slice(0, 160),
+      mimeType: (payload.fileAttachment.mimeType || 'application/octet-stream').slice(0, 120),
+      sizeBytes: Math.max(0, Math.round(payload.fileAttachment.sizeBytes || 0)),
+      sizeLabel: payload.fileAttachment.sizeLabel.slice(0, 40),
+    };
+  }
 
   if (payload.audioUrl && payload.audioUrl.trim()) {
     msgData.audioUrl = payload.audioUrl.trim().slice(0, 520000);
@@ -925,6 +940,7 @@ export async function sendGlobalChatMessage(payload: {
   text: string;
   imageUrl?: string;
   imageAlt?: string;
+  fileAttachment?: SharedFileRef;
   audioUrl?: string;
   audioDurationSec?: number;
   medalId?: string;
@@ -953,6 +969,16 @@ export async function sendGlobalChatMessage(payload: {
     type: payload.author.isAdmin ? 'sage' : 'lilac',
     createdAt: serverTimestamp(),
   };
+
+  if (payload.fileAttachment) {
+    docData.fileAttachment = {
+      fileId: payload.fileAttachment.fileId.slice(0, 128),
+      name: payload.fileAttachment.name.slice(0, 160),
+      mimeType: (payload.fileAttachment.mimeType || 'application/octet-stream').slice(0, 120),
+      sizeBytes: Math.max(0, Math.round(payload.fileAttachment.sizeBytes || 0)),
+      sizeLabel: payload.fileAttachment.sizeLabel.slice(0, 40),
+    };
+  }
 
   if (payload.audioUrl && payload.audioUrl.trim()) {
     docData.audioUrl = payload.audioUrl.trim().slice(0, 520000);
@@ -1011,7 +1037,11 @@ export async function deleteTaskThreadMessageInFirestore(
   }
 }
 
-export async function clearTaskThreadInFirestore(taskId: string): Promise<void> {
+export async function clearTaskThreadInFirestore(
+  taskId: string,
+  director: MemberProfile,
+  taskTitle?: string
+): Promise<void> {
   const path = `tasks/${taskId}/messages`;
   try {
     const q = query(
@@ -1019,8 +1049,46 @@ export async function clearTaskThreadInFirestore(taskId: string): Promise<void> 
       where('workspaceId', '==', WORKSPACE_ID)
     );
     const snap = await getDocs(q);
+    const shortPhoto = director.photoURL.length <= 1000 ? director.photoURL : '';
+    const nowTag = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const threadNoticeId = `tm_cleared_${nowTag}`;
+    const globalNoticeId = `gm_thread_cleared_${nowTag}`;
+    const cleanTitle = (taskTitle || '').trim();
+
     const batch = writeBatch(db);
-    snap.docs.forEach((d) => batch.delete(d.ref));
+    snap.docs.slice(0, 480).forEach((d) => batch.delete(d.ref));
+
+    batch.set(doc(db, 'tasks', taskId, 'messages', threadNoticeId), {
+      workspaceId: WORKSPACE_ID,
+      taskId,
+      authorId: director.uid,
+      authorName: director.displayName.slice(0, 120),
+      authorRole: director.roleName.slice(0, 60),
+      authorPhoto: shortPhoto,
+      text: `La Directora (${director.displayName}) ha borrado el historial de este hilo.`,
+      imageUrl: '',
+      imageAlt: '',
+      attachment: '',
+      isSystemNotice: true,
+      createdAt: serverTimestamp(),
+    });
+
+    batch.set(doc(db, 'globalMessages', globalNoticeId), {
+      workspaceId: WORKSPACE_ID,
+      authorId: director.uid,
+      authorName: director.displayName.slice(0, 120),
+      authorRole: director.roleName.slice(0, 60),
+      authorPhoto: shortPhoto,
+      text: cleanTitle
+        ? `La Directora (${director.displayName}) ha borrado el hilo de chat de la tarea «${cleanTitle}».`
+        : `La Directora (${director.displayName}) ha borrado un hilo de chat de tarea.`,
+      imageUrl: '',
+      imageAlt: '',
+      type: 'sage',
+      isSystemNotice: true,
+      createdAt: serverTimestamp(),
+    });
+
     batch.update(doc(db, 'tasks', taskId), {
       commentCount: 0,
       updatedAt: serverTimestamp(),
@@ -1055,13 +1123,29 @@ export async function deleteGlobalChatMessageInFirestore(messageId: string): Pro
   }
 }
 
-export async function clearGlobalChatInFirestore(): Promise<void> {
+export async function clearGlobalChatInFirestore(director: MemberProfile): Promise<void> {
   const path = 'globalMessages';
   try {
     const q = query(collection(db, 'globalMessages'), where('workspaceId', '==', WORKSPACE_ID));
     const snap = await getDocs(q);
+    const shortPhoto = director.photoURL.length <= 1000 ? director.photoURL : '';
+    const noticeId = `gm_cleared_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
     const batch = writeBatch(db);
-    snap.docs.forEach((d) => batch.delete(d.ref));
+    snap.docs.slice(0, 490).forEach((d) => batch.delete(d.ref));
+    batch.set(doc(db, 'globalMessages', noticeId), {
+      workspaceId: WORKSPACE_ID,
+      authorId: director.uid,
+      authorName: director.displayName.slice(0, 120),
+      authorRole: director.roleName.slice(0, 60),
+      authorPhoto: shortPhoto,
+      text: `La Directora (${director.displayName}) ha borrado el historial del chat general.`,
+      imageUrl: '',
+      imageAlt: '',
+      type: 'sage',
+      isSystemNotice: true,
+      createdAt: serverTimestamp(),
+    });
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);

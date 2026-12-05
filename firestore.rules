@@ -204,6 +204,38 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidFileAttachment(att) {
+      return att is map &&
+        att.keys().hasAll(['fileId', 'name', 'mimeType', 'sizeBytes', 'sizeLabel']) &&
+        att.keys().hasOnly(['fileId', 'name', 'mimeType', 'sizeBytes', 'sizeLabel']) &&
+        isValidId(att.fileId) &&
+        att.name is string && att.name.size() >= 1 && att.name.size() <= 160 &&
+        att.mimeType is string && att.mimeType.size() <= 120 &&
+        att.sizeBytes is number && att.sizeBytes >= 0 && att.sizeBytes <= 25000000 &&
+        att.sizeLabel is string && att.sizeLabel.size() <= 40;
+    }
+
+    function isValidFileMeta(data) {
+      return data.keys().hasAll(['workspaceId', 'name', 'mimeType', 'sizeBytes', 'chunkCount', 'uploadedBy', 'createdAt']) &&
+        data.keys().hasOnly(['workspaceId', 'name', 'mimeType', 'sizeBytes', 'chunkCount', 'uploadedBy', 'createdAt']) &&
+        isWorkspaceDoc(data) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.mimeType is string && data.mimeType.size() <= 120 &&
+        data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 10000000 &&
+        data.chunkCount is number && data.chunkCount >= 1 && data.chunkCount <= 22 &&
+        data.uploadedBy is string && data.uploadedBy == request.auth.uid && data.uploadedBy.size() <= 128 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidFileChunk(data, fileId) {
+      return data.keys().hasAll(['workspaceId', 'fileId', 'index', 'data']) &&
+        data.keys().hasOnly(['workspaceId', 'fileId', 'index', 'data']) &&
+        isWorkspaceDoc(data) &&
+        data.fileId is string && data.fileId == fileId &&
+        data.index is number && data.index >= 0 && data.index < 22 &&
+        data.data is string && data.data.size() <= 520000;
+    }
+
     function isValidTaskMessage(data, taskId) {
       return data.keys().hasAll([
           'workspaceId', 'taskId', 'authorId', 'authorName', 'authorRole',
@@ -212,7 +244,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'workspaceId', 'taskId', 'authorId', 'authorName', 'authorRole',
           'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'attachment', 'createdAt', 'edited',
-          'audioUrl', 'audioDurationSec'
+          'audioUrl', 'audioDurationSec', 'fileAttachment', 'isSystemNotice'
         ]) &&
         isWorkspaceDoc(data) &&
         data.taskId is string && data.taskId == taskId &&
@@ -225,9 +257,11 @@ service cloud.firestore {
         data.imageAlt is string && data.imageAlt.size() <= 160 &&
         data.attachment is string && data.attachment.size() <= 160 &&
         (!('edited' in data) || data.edited is bool) &&
+        (!('isSystemNotice' in data) || data.isSystemNotice is bool) &&
         (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 520000)) &&
         (!('audioDurationSec' in data) || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 600)) &&
-        (data.text.size() > 0 || data.imageUrl.size() > 0 || data.attachment.size() > 0 || ('audioUrl' in data && data.audioUrl.size() > 0)) &&
+        (!('fileAttachment' in data) || isValidFileAttachment(data.fileAttachment)) &&
+        (data.text.size() > 0 || data.imageUrl.size() > 0 || data.attachment.size() > 0 || ('audioUrl' in data && data.audioUrl.size() > 0) || 'fileAttachment' in data) &&
         data.createdAt is timestamp;
     }
 
@@ -239,7 +273,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'workspaceId', 'authorId', 'authorName', 'authorRole',
           'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'type', 'createdAt', 'edited',
-          'audioUrl', 'audioDurationSec',
+          'audioUrl', 'audioDurationSec', 'fileAttachment', 'isSystemNotice',
           'medalId', 'medalName', 'medalKind', 'medalImageUrl', 'medalIcon', 'medalAccent', 'medalRecipientName'
         ]) &&
         isWorkspaceDoc(data) &&
@@ -251,8 +285,10 @@ service cloud.firestore {
         data.imageUrl is string && data.imageUrl.size() <= 220000 &&
         data.imageAlt is string && data.imageAlt.size() <= 160 &&
         (!('edited' in data) || data.edited is bool) &&
+        (!('isSystemNotice' in data) || data.isSystemNotice is bool) &&
         (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 520000)) &&
         (!('audioDurationSec' in data) || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 600)) &&
+        (!('fileAttachment' in data) || isValidFileAttachment(data.fileAttachment)) &&
         (!('medalId' in data) || (data.medalId is string && data.medalId.size() <= 128)) &&
         (!('medalName' in data) || (data.medalName is string && data.medalName.size() <= 120)) &&
         (!('medalKind' in data) || data.medalKind in ['ai_medal', 'icon']) &&
@@ -261,7 +297,7 @@ service cloud.firestore {
         (!('medalAccent' in data) || (data.medalAccent is string && data.medalAccent.size() <= 24)) &&
         (!('medalRecipientName' in data) || (data.medalRecipientName is string && data.medalRecipientName.size() <= 120)) &&
         data.type in ['sage', 'lilac'] &&
-        (data.text.size() > 0 || data.imageUrl.size() > 0 || ('medalId' in data && data.medalId.size() > 0) || ('audioUrl' in data && data.audioUrl.size() > 0)) &&
+        (data.text.size() > 0 || data.imageUrl.size() > 0 || ('medalId' in data && data.medalId.size() > 0) || ('audioUrl' in data && data.audioUrl.size() > 0) || 'fileAttachment' in data) &&
         data.createdAt is timestamp;
     }
 
@@ -503,6 +539,7 @@ service cloud.firestore {
           isValidTaskMessage(incoming(), taskId) &&
           incoming().authorId == request.auth.uid &&
           incoming().createdAt == request.time &&
+          (!('isSystemNotice' in incoming()) || incoming().isSystemNotice == false || isAdmin()) &&
           isActiveMember() &&
           exists(/databases/$(database)/documents/tasks/$(taskId));
         allow update: if isVerifiedUser() && isValidId(taskId) && isValidId(messageId) &&
@@ -523,6 +560,7 @@ service cloud.firestore {
         isValidGlobalMessage(incoming()) &&
         incoming().authorId == request.auth.uid &&
         incoming().createdAt == request.time &&
+        (!('isSystemNotice' in incoming()) || incoming().isSystemNotice == false || isAdmin()) &&
         isActiveMember();
       allow update: if isVerifiedUser() && isValidId(messageId) &&
         isValidGlobalMessage(incoming()) &&
@@ -549,6 +587,31 @@ service cloud.firestore {
       allow create: if isVerifiedUser() && isValidId(awardId) && isValidMedalAward(incoming()) && isAdmin();
       allow update: if false;
       allow delete: if isVerifiedUser() && isValidId(awardId) && isAdmin();
+    }
+
+    // 13. Shared Documents (Chunked File Storage for Chat, Threads, and Tasks)
+    match /files/{fileId} {
+      allow get: if isVerifiedUser() && isValidId(fileId) && isActiveMember();
+      allow list: if isVerifiedUser() && isWorkspaceDoc(resource.data) && isActiveMember();
+      allow create: if isVerifiedUser() && isValidId(fileId) && isValidFileMeta(incoming()) && isActiveMember();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(fileId) && isAdmin();
+
+      match /chunks/{chunkId} {
+        allow get: if isVerifiedUser() && isValidId(fileId) && isValidId(chunkId) &&
+          isActiveMember() &&
+          exists(/databases/$(database)/documents/files/$(fileId));
+        allow list: if isVerifiedUser() && isValidId(fileId) &&
+          isWorkspaceDoc(resource.data) &&
+          isActiveMember() &&
+          exists(/databases/$(database)/documents/files/$(fileId));
+        allow create: if isVerifiedUser() && isValidId(fileId) && isValidId(chunkId) &&
+          isValidFileChunk(incoming(), fileId) &&
+          isActiveMember() &&
+          existsAfter(/databases/$(database)/documents/files/$(fileId));
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(fileId) && isValidId(chunkId) && isAdmin();
+      }
     }
   }
 }

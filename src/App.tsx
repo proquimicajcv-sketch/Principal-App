@@ -16,6 +16,7 @@ import { AuthGateScreen } from './components/AuthGateScreen';
 import { Avatar } from './components/Avatar';
 import { ChatUnreadPopup } from './components/ChatUnreadPopup';
 import { DirectorPinModal } from './components/DirectorPinModal';
+import { DocumentViewerModal } from './components/DocumentViewerModal';
 import { GlobalChatDrawer } from './components/GlobalChatDrawer';
 import { ImageLightbox } from './components/ImageLightbox';
 import { HelpModal } from './components/InfoModals';
@@ -114,6 +115,7 @@ import type {
   MemberProfile,
   RoleColor,
   RoleItem,
+  SharedFileRef,
   TaskAttachment,
   TaskItem,
   ThemePresetId,
@@ -234,6 +236,7 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
+  const [previewDocument, setPreviewDocument] = useState<SharedFileRef | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<ColumnId | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -599,6 +602,16 @@ export default function App() {
               text: String(d.text || ''),
               imageUrl: String(d.imageUrl || ''),
               imageAlt: String(d.imageAlt || ''),
+              fileAttachment:
+                d.fileAttachment && typeof d.fileAttachment === 'object'
+                  ? {
+                      fileId: String(d.fileAttachment.fileId || ''),
+                      name: String(d.fileAttachment.name || 'Documento'),
+                      mimeType: String(d.fileAttachment.mimeType || 'application/octet-stream'),
+                      sizeBytes: Number(d.fileAttachment.sizeBytes || 0),
+                      sizeLabel: String(d.fileAttachment.sizeLabel || ''),
+                    }
+                  : undefined,
               audioUrl: d.audioUrl ? String(d.audioUrl) : undefined,
               audioDurationSec:
                 typeof d.audioDurationSec === 'number' ? d.audioDurationSec : undefined,
@@ -614,6 +627,7 @@ export default function App() {
               createdAtMs: ts?.toMillis ? ts.toMillis() : Date.now(),
               edited: Boolean(d.edited),
               pending: docSnap.metadata.hasPendingWrites,
+              isSystemNotice: Boolean(d.isSystemNotice),
             };
           })
           .sort((a, b) => a.createdAtMs - b.createdAtMs);
@@ -892,9 +906,13 @@ export default function App() {
 
     const isHidden =
       typeof document !== 'undefined' && document.visibilityState !== 'visible';
-    if (chatOpen && !isHidden) return;
+    if (chatOpen && !isHidden && !latest.isSystemNotice) return;
 
     lastAlertedMsgIdRef.current = latest.id;
+
+    if (latest.isSystemNotice && chatOpen && !isHidden) {
+      showToast(latest.text || 'La Directora ha borrado el historial del chat.');
+    }
 
     if (chatSoundEnabled) {
       playChatNotificationChime();
@@ -904,15 +922,19 @@ export default function App() {
     if (browserNotifPermission === 'granted') {
       const preview =
         latest.text?.trim() ||
-        (latest.audioUrl
-          ? 'Envió una nota de voz en el chat.'
-          : latest.medalName
-            ? `Envió reconocimiento: ${latest.medalName}`
-            : latest.imageUrl
-              ? 'Compartió una imagen en el chat.'
-              : 'Nuevo mensaje en el Canal de Coordinación.');
+        (latest.fileAttachment
+          ? `Envió el documento: ${latest.fileAttachment.name}`
+          : latest.audioUrl
+            ? 'Envió una nota de voz en el chat.'
+            : latest.medalName
+              ? `Envió reconocimiento: ${latest.medalName}`
+              : latest.imageUrl
+                ? 'Compartió una imagen en el chat.'
+                : 'Nuevo mensaje en el Canal de Coordinación.');
       showBrowserChatNotification({
-        senderName: latest.authorName,
+        senderName: latest.isSystemNotice
+          ? 'Aviso de Dirección · Chat borrado'
+          : latest.authorName,
         body: preview,
         onClick: () => setChatOpen(true),
       });
@@ -923,17 +945,21 @@ export default function App() {
     chatOpen,
     chatSoundEnabled,
     browserNotifPermission,
+    showToast,
   ]);
 
   // Keep browser tab title showing unread chat count until read
   useEffect(() => {
     if (typeof document === 'undefined') return;
     if (isLoggedInWorkspace && unreadChatCount > 0) {
-      document.title = `(${unreadChatCount}) Nuevo mensaje · Dirección Secundaria`;
+      const latestUnread = unreadGlobalMessages[unreadGlobalMessages.length - 1];
+      document.title = latestUnread?.isSystemNotice
+        ? `(Aviso) Chat borrado · Dirección Secundaria`
+        : `(${unreadChatCount}) Nuevo mensaje · Dirección Secundaria`;
     } else {
       document.title = 'Dirección Secundaria — Tablero de Coordinación Orgánica';
     }
-  }, [isLoggedInWorkspace, unreadChatCount]);
+  }, [isLoggedInWorkspace, unreadChatCount, unreadGlobalMessages]);
 
   const handleToggleChatSound = () => {
     setChatSoundEnabled((prev) => {
@@ -1426,17 +1452,51 @@ export default function App() {
 
   const handleClearTaskThread = async (taskId: string) => {
     if (!isDirector) return;
+    const taskTitle = tasks.find((t) => t.id === taskId)?.title?.trim() || '';
     if (isFirebaseConnected) {
-      await clearTaskThreadInFirestore(taskId);
-      showToast('Hilo eliminado por Dirección.');
+      await clearTaskThreadInFirestore(taskId, activeProfile, taskTitle);
+      showToast('Hilo borrado. Se notificó automáticamente a todo el equipo.');
       return;
     }
+    const now = Date.now();
+    const threadNotice = {
+      id: `tm_cleared_${now.toString(36)}`,
+      workspaceId: WORKSPACE_ID,
+      taskId,
+      authorId: activeProfile.uid,
+      authorName: activeProfile.displayName,
+      authorRole: activeProfile.roleName,
+      authorPhoto: activeProfile.photoURL,
+      text: `La Directora (${activeProfile.displayName}) ha borrado el historial de este hilo.`,
+      imageUrl: '',
+      imageAlt: '',
+      attachment: '',
+      isSystemNotice: true,
+      createdAtMs: now,
+    };
+    const globalNotice: GlobalMessageItem = {
+      id: `gm_thread_cleared_${now.toString(36)}`,
+      workspaceId: WORKSPACE_ID,
+      authorId: activeProfile.uid,
+      authorName: activeProfile.displayName,
+      authorRole: activeProfile.roleName,
+      authorPhoto: activeProfile.photoURL,
+      text: taskTitle
+        ? `La Directora (${activeProfile.displayName}) ha borrado el hilo de chat de la tarea «${taskTitle}».`
+        : `La Directora (${activeProfile.displayName}) ha borrado un hilo de chat de tarea.`,
+      imageUrl: '',
+      imageAlt: '',
+      type: 'sage',
+      isSystemNotice: true,
+      createdAtMs: now,
+    };
     updateLocal((prev) => ({
       ...prev,
-      taskMessages: { ...prev.taskMessages, [taskId]: [] },
+      taskMessages: { ...prev.taskMessages, [taskId]: [threadNotice] },
+      globalMessages: [...prev.globalMessages, globalNotice],
       tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, commentCount: 0 } : t)),
     }));
-    showToast('Hilo eliminado por Dirección.');
+    showToast('Hilo borrado. Se notificó automáticamente a todo el equipo.');
   };
 
   const handleEditGlobalMessage = async (messageId: string, newText: string) => {
@@ -1472,12 +1532,27 @@ export default function App() {
   const handleClearGlobalChat = async () => {
     if (!isDirector) return;
     if (isFirebaseConnected) {
-      await clearGlobalChatInFirestore();
-      showToast('Hilo del canal general limpiado.');
+      await clearGlobalChatInFirestore(activeProfile);
+      showToast('Chat general borrado. Se envió un aviso automático a todo el equipo.');
       return;
     }
-    updateLocal((prev) => ({ ...prev, globalMessages: [] }));
-    showToast('Hilo del canal general limpiado.');
+    const now = Date.now();
+    const clearedNotice: GlobalMessageItem = {
+      id: `gm_cleared_${now.toString(36)}`,
+      workspaceId: WORKSPACE_ID,
+      authorId: activeProfile.uid,
+      authorName: activeProfile.displayName,
+      authorRole: activeProfile.roleName,
+      authorPhoto: activeProfile.photoURL,
+      text: `La Directora (${activeProfile.displayName}) ha borrado el historial del chat general.`,
+      imageUrl: '',
+      imageAlt: '',
+      type: 'sage',
+      isSystemNotice: true,
+      createdAtMs: now,
+    };
+    updateLocal((prev) => ({ ...prev, globalMessages: [clearedNotice] }));
+    showToast('Chat general borrado. Se envió un aviso automático a todo el equipo.');
   };
 
   const handleMoveTask = async (task: TaskItem, nextColumn: ColumnId) => {
@@ -1642,6 +1717,7 @@ export default function App() {
     imageUrl?: string;
     imageAlt?: string;
     attachment?: string;
+    fileAttachment?: SharedFileRef;
     audioUrl?: string;
     audioDurationSec?: number;
   }) => {
@@ -1661,6 +1737,7 @@ export default function App() {
       imageUrl: (payload.imageUrl || '').trim(),
       imageAlt: (payload.imageAlt || '').trim(),
       attachment: (payload.attachment || '').trim(),
+      fileAttachment: payload.fileAttachment,
       audioUrl: payload.audioUrl?.trim() || undefined,
       audioDurationSec: payload.audioDurationSec,
       createdAtMs: Date.now(),
@@ -1681,6 +1758,7 @@ export default function App() {
     text: string;
     imageUrl?: string;
     imageAlt?: string;
+    fileAttachment?: SharedFileRef;
     audioUrl?: string;
     audioDurationSec?: number;
     medal?: MedalCatalogItem;
@@ -1706,6 +1784,7 @@ export default function App() {
         text: payload.text,
         imageUrl: payload.imageUrl,
         imageAlt: payload.imageAlt,
+        fileAttachment: payload.fileAttachment,
         audioUrl: payload.audioUrl,
         audioDurationSec: payload.audioDurationSec,
         medalId: payload.medal?.id,
@@ -1730,6 +1809,7 @@ export default function App() {
       text: payload.text.trim(),
       imageUrl: (payload.imageUrl || '').trim(),
       imageAlt: (payload.imageAlt || '').trim(),
+      fileAttachment: payload.fileAttachment,
       audioUrl: payload.audioUrl?.trim() || undefined,
       audioDurationSec: payload.audioDurationSec,
       medalId: payload.medal?.id,
@@ -2694,6 +2774,8 @@ export default function App() {
         onDeleteMessage={handleDeleteTaskMessage}
         onClearThread={handleClearTaskThread}
         onOpenLightbox={(src, alt) => setLightboxImage({ src, alt: alt || 'Imagen' })}
+        onPreviewDocument={(file) => setPreviewDocument(file)}
+        onNotify={showToast}
       />
 
       <GlobalChatDrawer
@@ -2704,6 +2786,7 @@ export default function App() {
         isAdmin={isAdmin}
         isDirector={isDirector}
         directorUnlocked={directorUnlocked}
+        isFirebaseConnected={isFirebaseConnected}
         members={members}
         membersById={membersById}
         customMedals={customMedals}
@@ -2724,6 +2807,8 @@ export default function App() {
         onDeleteMessage={handleDeleteGlobalMessage}
         onClearGlobalChat={handleClearGlobalChat}
         onOpenLightbox={(src, alt) => setLightboxImage({ src, alt: alt || 'Imagen' })}
+        onPreviewDocument={(file) => setPreviewDocument(file)}
+        onNotify={showToast}
       />
 
       {/* Persistent Unread Chat Popup (stays on screen until opened or marked read) */}
@@ -2758,9 +2843,11 @@ export default function App() {
         defaultColumn={activeMobileCol}
         defaultDate={selectedDate}
         currentUserId={activeProfile.uid}
+        isFirebaseConnected={isFirebaseConnected}
         members={members}
         roles={roles}
         onClose={() => setNewTaskOpen(false)}
+        onNotify={showToast}
         onCreate={handleCreateTask}
       />
 
@@ -2895,6 +2982,12 @@ export default function App() {
         src={lightboxImage?.src ?? null}
         alt={lightboxImage?.alt}
         onClose={() => setLightboxImage(null)}
+      />
+
+      <DocumentViewerModal
+        file={previewDocument}
+        isFirebaseConnected={isFirebaseConnected}
+        onClose={() => setPreviewDocument(null)}
       />
 
       <OfflineBanner />

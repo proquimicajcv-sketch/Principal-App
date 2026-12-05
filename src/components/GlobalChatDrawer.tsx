@@ -4,6 +4,7 @@ import {
   DEFAULT_AI_MEDALS,
   NORMAL_RECOGNITION_ICONS,
 } from '../data/initialData';
+import { uploadDocumentFile } from '../lib/fileStorage';
 import {
   compressImageFileToDataUrl,
   extractImageUrlFromText,
@@ -15,9 +16,11 @@ import type {
   GlobalMessageItem,
   MedalCatalogItem,
   MemberProfile,
+  SharedFileRef,
 } from '../types/board';
 import { AudioMessagePlayer } from './AudioMessagePlayer';
 import { Avatar } from './Avatar';
+import { DocumentCard } from './DocumentCard';
 import { LinkCard } from './LinkCard';
 import { MentionText } from './MentionText';
 import { VoiceRecorderBar } from './VoiceRecorderBar';
@@ -30,6 +33,7 @@ interface GlobalChatDrawerProps {
   isAdmin: boolean;
   isDirector: boolean;
   directorUnlocked: boolean;
+  isFirebaseConnected: boolean;
   members: MemberProfile[];
   membersById: Record<string, MemberProfile>;
   customMedals: MedalCatalogItem[];
@@ -43,6 +47,7 @@ interface GlobalChatDrawerProps {
     text: string;
     imageUrl?: string;
     imageAlt?: string;
+    fileAttachment?: SharedFileRef;
     audioUrl?: string;
     audioDurationSec?: number;
     medal?: MedalCatalogItem;
@@ -57,6 +62,8 @@ interface GlobalChatDrawerProps {
   onDeleteMessage: (messageId: string) => Promise<void>;
   onClearGlobalChat: () => Promise<void>;
   onOpenLightbox: (src: string, alt?: string) => void;
+  onPreviewDocument: (file: SharedFileRef) => void;
+  onNotify?: (msg: string) => void;
 }
 
 function formatTime(ms: number): string {
@@ -75,6 +82,7 @@ export function GlobalChatDrawer({
   isAdmin,
   isDirector,
   directorUnlocked,
+  isFirebaseConnected,
   members,
   membersById,
   customMedals,
@@ -92,6 +100,8 @@ export function GlobalChatDrawer({
   onDeleteMessage,
   onClearGlobalChat,
   onOpenLightbox,
+  onPreviewDocument,
+  onNotify,
 }: GlobalChatDrawerProps) {
   const [draft, setDraft] = useState('');
   const [showImageBar, setShowImageBar] = useState(false);
@@ -105,6 +115,7 @@ export function GlobalChatDrawer({
   const [medalRecipientId, setMedalRecipientId] = useState<string>('');
   const [imageUrl, setImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
   const [editingPin, setEditingPin] = useState(false);
   const [pinDraft, setPinDraft] = useState(pinnedAnnouncement);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
@@ -113,6 +124,7 @@ export function GlobalChatDrawer({
   const [confirmClearChat, setConfirmClearChat] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const docFileRef = useRef<HTMLInputElement>(null);
   const draftTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const allAiMedals = [...DEFAULT_AI_MEDALS, ...customMedals];
@@ -225,6 +237,35 @@ export function GlobalChatDrawer({
     }
   };
 
+  const handleUploadDocument = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingDoc(true);
+    try {
+      const uploaded = await uploadDocumentFile(file, {
+        isFirebaseConnected,
+        uploadedBy: currentMember.uid,
+      });
+      const caption = draft.trim() || `Documento compartido: ${uploaded.name}`;
+      setDraft('');
+      setShowImageBar(false);
+      setShowLinkBar(false);
+      setShowMedalTray(false);
+      setShowVoiceRecorder(false);
+      await onSendMessage({
+        text: caption,
+        fileAttachment: uploaded,
+      });
+    } catch (err) {
+      onNotify?.(
+        err instanceof Error ? err.message : 'No se pudo subir el documento seleccionado.'
+      );
+    } finally {
+      setUploadingDoc(false);
+      if (docFileRef.current) docFileRef.current.value = '';
+    }
+  };
+
   const handleSavePin = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = pinDraft.trim();
@@ -307,7 +348,7 @@ export function GlobalChatDrawer({
                 </span>
               </button>
             )}
-            {isDirector && messages.length > 0 && (
+            {isDirector && messages.some((m) => !m.isSystemNotice) && (
               <button
                 type="button"
                 onClick={() => {
@@ -357,7 +398,9 @@ export function GlobalChatDrawer({
 
         {confirmClearChat && isDirector && (
           <div className="px-5 py-2.5 bg-[#93000A]/35 border-b border-[#FFB4AB]/35 flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <p className="text-[12px] text-[#FFDAD6]">¿Borrar todos los mensajes del canal?</p>
+            <p className="text-[12px] text-[#FFDAD6]">
+              ¿Borrar todos los mensajes del canal? Todo el equipo recibirá un aviso.
+            </p>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -448,6 +491,36 @@ export function GlobalChatDrawer({
             />
           </div>
           {messages.map((msg) => {
+            if (msg.isSystemNotice) {
+              return (
+                <div
+                  key={msg.id}
+                  role="status"
+                  className="relative z-10 mx-auto w-full max-w-[360px] rounded-[18px] bg-[#93000A]/22 border border-[#FFB4AB]/40 px-4 py-3 flex items-start gap-2.5 shadow-sm"
+                >
+                  <span
+                    className="material-symbols-outlined text-[#FFB4AB] text-[18px] shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  >
+                    delete_sweep
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-[10px] uppercase tracking-wider font-semibold text-[#FFB4AB]">
+                        Aviso de Dirección
+                      </span>
+                      <span className="font-mono text-[10px] text-soft-lilac tabular-nums">
+                        {msg.pending ? 'Enviando...' : formatTime(msg.createdAtMs)}
+                      </span>
+                    </div>
+                    <p className="font-body text-[12px] leading-[17px] text-[#FFDAD6] mt-0.5 break-words">
+                      {msg.text}
+                    </p>
+                  </div>
+                </div>
+              );
+            }
+
             const liveMember = membersById[msg.authorId];
             const authorName = liveMember?.displayName || msg.authorName;
             const authorPhoto = liveMember?.photoURL || msg.authorPhoto;
@@ -587,8 +660,12 @@ export function GlobalChatDrawer({
                     </div>
                   )}
 
-                  {/* Text / Audio / Image Bubble */}
-                  {(msg.text || msg.audioUrl || isEditingThis || (displayImage && !imgBroken)) && (
+                  {/* Text / Audio / Document / Image Bubble */}
+                  {(msg.text ||
+                    msg.audioUrl ||
+                    msg.fileAttachment ||
+                    isEditingThis ||
+                    (displayImage && !imgBroken)) && (
                     <div
                       className={`rounded-[18px] px-4 py-2.5 flex flex-col gap-2 ${
                         isSelf
@@ -650,6 +727,16 @@ export function GlobalChatDrawer({
                           src={msg.audioUrl}
                           durationSec={msg.audioDurationSec}
                           variant={isSelf ? 'self' : 'other'}
+                        />
+                      )}
+
+                      {/* Attached Document Card (View + Download) */}
+                      {msg.fileAttachment && (
+                        <DocumentCard
+                          file={msg.fileAttachment}
+                          isFirebaseConnected={isFirebaseConnected}
+                          variant="dark"
+                          onPreview={onPreviewDocument}
                         />
                       )}
 
@@ -1049,6 +1136,27 @@ export function GlobalChatDrawer({
                   mic
                 </span>
               </button>
+
+              <label
+                title="Subir cualquier documento (PDF, Word, Excel, PowerPoint, etc.)"
+                aria-label="Subir documento"
+                className={`cursor-pointer inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container text-soft-lilac hover:text-on-surface hover:bg-secondary/30 border border-outline-variant transition-colors shrink-0 ${
+                  uploadingDoc ? 'opacity-60 pointer-events-none' : ''
+                }`}
+              >
+                <span
+                  className={`material-symbols-outlined text-[19px] ${uploadingDoc ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                >
+                  {uploadingDoc ? 'progress_activity' : 'attach_file'}
+                </span>
+                <input
+                  ref={docFileRef}
+                  type="file"
+                  onChange={handleUploadDocument}
+                  className="hidden"
+                />
+              </label>
             </div>
 
             <div className="flex items-center gap-1.5">

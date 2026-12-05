@@ -110,10 +110,21 @@ export interface TaskMilestone {
   done: boolean;
 }
 
+export interface SharedFileRef {
+  fileId: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  sizeLabel: string;
+}
+
 export interface TaskAttachment {
   name: string;
   size: string;
   url?: string;
+  fileId?: string;
+  mimeType?: string;
+  sizeBytes?: number;
 }
 
 export interface TaskItem {
@@ -148,11 +159,13 @@ export interface TaskMessageItem {
   imageUrl: string;
   imageAlt: string;
   attachment: string;
+  fileAttachment?: SharedFileRef;
   audioUrl?: string;
   audioDurationSec?: number;
   createdAtMs: number;
   edited?: boolean;
   pending?: boolean;
+  isSystemNotice?: boolean;
 }
 
 export interface GlobalMessageItem {
@@ -165,6 +178,7 @@ export interface GlobalMessageItem {
   text: string;
   imageUrl: string;
   imageAlt: string;
+  fileAttachment?: SharedFileRef;
   audioUrl?: string;
   audioDurationSec?: number;
   medalId?: string;
@@ -178,6 +192,7 @@ export interface GlobalMessageItem {
   createdAtMs: number;
   edited?: boolean;
   pending?: boolean;
+  isSystemNotice?: boolean;
 }
 
 export interface CalendarEventItem {

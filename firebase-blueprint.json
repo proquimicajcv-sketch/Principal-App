@@ -149,8 +149,10 @@
         "imageUrl": { "type": "string", "maxLength": 220000 },
         "imageAlt": { "type": "string", "maxLength": 160 },
         "attachment": { "type": "string", "maxLength": 160 },
+        "fileAttachment": { "type": "object" },
         "audioUrl": { "type": "string", "maxLength": 520000 },
         "audioDurationSec": { "type": "number" },
+        "isSystemNotice": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["workspaceId", "taskId", "authorId", "authorName", "authorRole", "authorPhoto", "text", "imageUrl", "imageAlt", "attachment", "createdAt"]
@@ -168,12 +170,41 @@
         "text": { "type": "string", "maxLength": 2000 },
         "imageUrl": { "type": "string", "maxLength": 220000 },
         "imageAlt": { "type": "string", "maxLength": 160 },
+        "fileAttachment": { "type": "object" },
         "audioUrl": { "type": "string", "maxLength": 520000 },
         "audioDurationSec": { "type": "number" },
+        "isSystemNotice": { "type": "boolean" },
         "type": { "type": "string", "enum": ["sage", "lilac"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["workspaceId", "authorId", "authorName", "authorRole", "authorPhoto", "text", "imageUrl", "imageAlt", "type", "createdAt"]
+    },
+    "FileMeta": {
+      "title": "FileMeta",
+      "description": "Metadata for uploaded team documents shared across chat, task threads, and Kanban cards.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "sizeBytes": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "name", "mimeType", "sizeBytes", "chunkCount", "uploadedBy", "createdAt"]
+    },
+    "FileChunk": {
+      "title": "FileChunk",
+      "description": "Base64 payload chunk belonging to a FileMeta document.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 64 },
+        "fileId": { "type": "string", "maxLength": 128 },
+        "index": { "type": "number" },
+        "data": { "type": "string", "maxLength": 520000 }
+      },
+      "required": ["workspaceId", "fileId", "index", "data"]
     }
   },
   "firestore": {
@@ -216,6 +247,14 @@
     "/globalMessages/{messageId}": {
       "schema": { "$ref": "#/entities/GlobalMessage" },
       "description": "Real-time global coordination chat messages."
+    },
+    "/files/{fileId}": {
+      "schema": { "$ref": "#/entities/FileMeta" },
+      "description": "Uploaded document metadata accessible to active workspace members."
+    },
+    "/files/{fileId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/FileChunk" },
+      "description": "Ordered base64 content chunks for an uploaded document."
     }
   }
 }

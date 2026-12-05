@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { COLUMNS } from '../data/initialData';
 import { db, WORKSPACE_ID } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
+import { uploadDocumentFile } from '../lib/fileStorage';
 import {
   compressImageFileToDataUrl,
   extractImageUrlFromText,
@@ -20,12 +21,14 @@ import { getSelfBubbleClasses } from '../lib/themes';
 import type {
   ColumnId,
   MemberProfile,
+  SharedFileRef,
   TaskAttachment,
   TaskItem,
   TaskMessageItem,
 } from '../types/board';
 import { AudioMessagePlayer } from './AudioMessagePlayer';
 import { Avatar } from './Avatar';
+import { DocumentCard } from './DocumentCard';
 import { LinkCard } from './LinkCard';
 import { MentionText } from './MentionText';
 import { OrganicTwig } from './OrganicTwig';
@@ -55,6 +58,7 @@ interface TaskDetailModalProps {
     imageUrl?: string;
     imageAlt?: string;
     attachment?: string;
+    fileAttachment?: SharedFileRef;
     audioUrl?: string;
     audioDurationSec?: number;
   }) => Promise<void>;
@@ -64,6 +68,8 @@ interface TaskDetailModalProps {
   onDeleteMessage: (taskId: string, messageId: string) => Promise<void>;
   onClearThread: (taskId: string) => Promise<void>;
   onOpenLightbox: (src: string, alt?: string) => void;
+  onPreviewDocument: (file: SharedFileRef) => void;
+  onNotify?: (msg: string) => void;
 }
 
 function formatMsgTime(ms: number): string {
@@ -99,6 +105,8 @@ export function TaskDetailModal({
   onDeleteMessage,
   onClearThread,
   onOpenLightbox,
+  onPreviewDocument,
+  onNotify,
 }: TaskDetailModalProps) {
   const [firestoreMessages, setFirestoreMessages] = useState<TaskMessageItem[]>([]);
   const [commentText, setCommentText] = useState('');
@@ -117,6 +125,8 @@ export function TaskDetailModal({
   const [taskLinkLabel, setTaskLinkLabel] = useState('');
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [uploading, setUploading] = useState(false);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [uploadingTaskDoc, setUploadingTaskDoc] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessageText, setEditingMessageText] = useState('');
   const [confirmClearThread, setConfirmClearThread] = useState(false);
@@ -126,6 +136,7 @@ export function TaskDetailModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const coverFileRef = useRef<HTMLInputElement>(null);
   const docFileInputRef = useRef<HTMLInputElement>(null);
+  const taskDocFileRef = useRef<HTMLInputElement>(null);
 
   const taskId = task?.id ?? null;
 
@@ -163,12 +174,25 @@ export function TaskDetailModal({
               imageUrl: String(data.imageUrl || ''),
               imageAlt: String(data.imageAlt || ''),
               attachment: String(data.attachment || ''),
+              fileAttachment:
+                data.fileAttachment && typeof data.fileAttachment === 'object'
+                  ? {
+                      fileId: String(data.fileAttachment.fileId || ''),
+                      name: String(data.fileAttachment.name || 'Documento'),
+                      mimeType: String(
+                        data.fileAttachment.mimeType || 'application/octet-stream'
+                      ),
+                      sizeBytes: Number(data.fileAttachment.sizeBytes || 0),
+                      sizeLabel: String(data.fileAttachment.sizeLabel || ''),
+                    }
+                  : undefined,
               audioUrl: data.audioUrl ? String(data.audioUrl) : undefined,
               audioDurationSec:
                 typeof data.audioDurationSec === 'number' ? data.audioDurationSec : undefined,
               createdAtMs: ts?.toMillis ? ts.toMillis() : Date.now(),
               edited: Boolean(data.edited),
               pending: docSnap.metadata.hasPendingWrites,
+              isSystemNotice: Boolean(data.isSystemNotice),
             };
           })
           .sort((a, b) => a.createdAtMs - b.createdAtMs);
@@ -345,14 +369,56 @@ export function TaskDetailModal({
   const handleAttachDocument = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = commentText.trim() || 'Documento compartido para revisión.';
-    setCommentText('');
-    await onSendMessage({
-      taskId: task.id,
-      text,
-      attachment: file.name,
-    });
-    if (docFileInputRef.current) docFileInputRef.current.value = '';
+    setUploadingDoc(true);
+    try {
+      const uploaded = await uploadDocumentFile(file, {
+        isFirebaseConnected,
+        uploadedBy: currentMember.uid,
+      });
+      const text = commentText.trim() || 'Documento compartido para revisión.';
+      setCommentText('');
+      await onSendMessage({
+        taskId: task.id,
+        text,
+        attachment: uploaded.name,
+        fileAttachment: uploaded,
+      });
+    } catch (err) {
+      onNotify?.(
+        err instanceof Error ? err.message : 'No se pudo subir el documento al hilo.'
+      );
+    } finally {
+      setUploadingDoc(false);
+      if (docFileInputRef.current) docFileInputRef.current.value = '';
+    }
+  };
+
+  const handleUploadTaskDocument = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingTaskDoc(true);
+    try {
+      const uploaded = await uploadDocumentFile(file, {
+        isFirebaseConnected,
+        uploadedBy: currentMember.uid,
+      });
+      const nextAttachment: TaskAttachment = {
+        name: uploaded.name,
+        size: uploaded.sizeLabel,
+        fileId: uploaded.fileId,
+        mimeType: uploaded.mimeType,
+        sizeBytes: uploaded.sizeBytes,
+      };
+      const nextList = [...task.attachments, nextAttachment].slice(0, 10);
+      await onUpdateAttachments(task.id, nextList);
+    } catch (err) {
+      onNotify?.(
+        err instanceof Error ? err.message : 'No se pudo adjuntar el documento a la tarea.'
+      );
+    } finally {
+      setUploadingTaskDoc(false);
+      if (taskDocFileRef.current) taskDocFileRef.current.value = '';
+    }
   };
 
   const handleInsertMention = (handle: string) => {
@@ -586,26 +652,47 @@ export function TaskDetailModal({
               )}
             </div>
 
-            {/* Attachments & Google Drive Links */}
+            {/* Attachments: Uploaded Documents & Google Drive Links */}
             <div className="flex flex-col gap-2 pt-1">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-label text-[11px] font-medium uppercase tracking-wider text-pebble-muted flex items-center gap-1">
                   <span className="material-symbols-outlined text-[15px] text-deep-purple" aria-hidden="true">
-                    add_to_drive
+                    folder_open
                   </span>
-                  <span>Documentos y Enlaces Drive ({task.attachments.length})</span>
+                  <span>Documentos y Enlaces ({task.attachments.length})</span>
                 </span>
                 {!isLockedForNonAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAddTaskLink((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[11px] font-label font-medium text-deep-purple hover:underline"
-                  >
-                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                      {showAddTaskLink ? 'close' : 'add_link'}
-                    </span>
-                    <span>{showAddTaskLink ? 'Cerrar' : 'Agregar enlace Drive'}</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <label
+                      className={`cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-deep-purple/10 text-deep-purple hover:bg-deep-purple/20 text-[11px] font-label font-medium transition-colors ${
+                        uploadingTaskDoc ? 'opacity-60 pointer-events-none' : ''
+                      }`}
+                    >
+                      <span
+                        className={`material-symbols-outlined text-[14px] ${uploadingTaskDoc ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      >
+                        {uploadingTaskDoc ? 'progress_activity' : 'upload_file'}
+                      </span>
+                      <span>{uploadingTaskDoc ? 'Subiendo...' : 'Subir archivo'}</span>
+                      <input
+                        ref={taskDocFileRef}
+                        type="file"
+                        onChange={handleUploadTaskDocument}
+                        className="hidden"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddTaskLink((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[11px] font-label font-medium text-deep-purple hover:underline"
+                    >
+                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                        {showAddTaskLink ? 'close' : 'add_link'}
+                      </span>
+                      <span>{showAddTaskLink ? 'Cerrar' : 'Enlace Drive'}</span>
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -644,7 +731,24 @@ export function TaskDetailModal({
               {task.attachments.length > 0 && (
                 <div className="flex flex-col gap-1.5">
                   {task.attachments.map((file, idx) =>
-                    file.url ? (
+                    file.fileId ? (
+                      <DocumentCard
+                        key={`${file.fileId}_${idx}`}
+                        file={{
+                          fileId: file.fileId,
+                          name: file.name,
+                          mimeType: file.mimeType || 'application/octet-stream',
+                          sizeBytes: file.sizeBytes || 0,
+                          sizeLabel: file.size,
+                        }}
+                        isFirebaseConnected={isFirebaseConnected}
+                        variant="light"
+                        onPreview={onPreviewDocument}
+                        onRemove={
+                          !isLockedForNonAdmin ? () => handleRemoveTaskAttachment(idx) : undefined
+                        }
+                      />
+                    ) : file.url ? (
                       <LinkCard
                         key={`${file.url}_${idx}`}
                         url={file.url}
@@ -655,35 +759,15 @@ export function TaskDetailModal({
                         }
                       />
                     ) : (
-                      <div
+                      <DocumentCard
                         key={`${file.name}_${idx}`}
-                        className="inline-flex items-center justify-between gap-2 px-3.5 py-1.5 rounded-[16px] bg-surface/5 border border-sage-green"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="material-symbols-outlined text-deep-purple text-[18px]"
-                            aria-hidden="true"
-                          >
-                            description
-                          </span>
-                          <span className="font-body text-[12px] leading-[18px] text-on-pebble-card truncate">
-                            {file.name}
-                          </span>
-                          <span className="font-mono text-[11px] leading-[16px] text-pebble-muted tabular-nums shrink-0">
-                            {file.size}
-                          </span>
-                        </div>
-                        {!isLockedForNonAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveTaskAttachment(idx)}
-                            aria-label={`Quitar ${file.name}`}
-                            className="text-pebble-muted hover:text-[#9E2A2B]"
-                          >
-                            <span className="material-symbols-outlined text-[15px]">close</span>
-                          </button>
-                        )}
-                      </div>
+                        legacyFileName={file.name}
+                        isFirebaseConnected={isFirebaseConnected}
+                        variant="light"
+                        onRemove={
+                          !isLockedForNonAdmin ? () => handleRemoveTaskAttachment(idx) : undefined
+                        }
+                      />
                     )
                   )}
                 </div>
@@ -799,7 +883,7 @@ export function TaskDetailModal({
                 </button>
               )}
 
-              {isDirector && messages.length > 0 && (
+              {isDirector && messages.some((m) => !m.isSystemNotice) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -836,7 +920,7 @@ export function TaskDetailModal({
           {confirmClearThread && isDirector && (
             <div className="rounded-[16px] bg-[#93000A]/30 border border-[#FFB4AB]/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <p className="text-[12px] text-[#FFDAD6]">
-                ¿Eliminar todos los mensajes de este hilo?
+                ¿Eliminar todos los mensajes de este hilo? Se notificará a todo el equipo.
               </p>
               <div className="flex items-center gap-1.5">
                 <button
@@ -869,6 +953,36 @@ export function TaskDetailModal({
             )}
 
             {messages.map((msg) => {
+              if (msg.isSystemNotice) {
+                return (
+                  <div
+                    key={msg.id}
+                    role="status"
+                    className="mx-auto w-full max-w-[380px] rounded-[18px] bg-[#93000A]/22 border border-[#FFB4AB]/40 px-4 py-3 flex items-start gap-2.5"
+                  >
+                    <span
+                      className="material-symbols-outlined text-[#FFB4AB] text-[18px] shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    >
+                      delete_sweep
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-label text-[10px] uppercase tracking-wider font-semibold text-[#FFB4AB]">
+                          Aviso de Dirección
+                        </span>
+                        <span className="font-mono text-[10px] text-soft-lilac tabular-nums">
+                          {msg.pending ? 'Enviando...' : formatMsgTime(msg.createdAtMs)}
+                        </span>
+                      </div>
+                      <p className="font-body text-[12px] leading-[17px] text-[#FFDAD6] mt-0.5 break-words">
+                        {msg.text}
+                      </p>
+                    </div>
+                  </div>
+                );
+              }
+
               const liveMember = membersById[msg.authorId];
               const authorName = liveMember?.displayName || msg.authorName;
               const authorPhoto = liveMember?.photoURL || msg.authorPhoto;
@@ -1042,21 +1156,24 @@ export function TaskDetailModal({
                         </div>
                       )}
 
-                      {msg.attachment &&
-                        (normalizeExternalUrl(msg.attachment) ? (
+                      {msg.fileAttachment ? (
+                        <DocumentCard
+                          file={msg.fileAttachment}
+                          isFirebaseConnected={isFirebaseConnected}
+                          variant="dark"
+                          onPreview={onPreviewDocument}
+                        />
+                      ) : msg.attachment ? (
+                        normalizeExternalUrl(msg.attachment) ? (
                           <LinkCard url={msg.attachment} variant="dark" />
                         ) : (
-                          <div
-                            className={`inline-flex items-center gap-1.5 font-mono text-[11px] leading-[16px] ${
-                              isSelf ? 'opacity-90' : 'text-sage-green'
-                            }`}
-                          >
-                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                              attach_file
-                            </span>
-                            <span className="truncate">{msg.attachment}</span>
-                          </div>
-                        ))}
+                          <DocumentCard
+                            legacyFileName={msg.attachment}
+                            isFirebaseConnected={isFirebaseConnected}
+                            variant="dark"
+                          />
+                        )
+                      ) : null}
 
                       {/* Rich Clickable Google Drive / Web Link Cards detected in message text */}
                       {!isEditingThis &&
@@ -1321,12 +1438,17 @@ export function TaskDetailModal({
                 </button>
 
                 <label
-                  title="Adjuntar archivo"
+                  title="Subir cualquier documento (PDF, Word, Excel, PowerPoint, etc.)"
                   aria-label="Adjuntar archivo"
-                  className="cursor-pointer inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-soft-lilac hover:text-on-surface border border-outline-variant transition-colors shrink-0"
+                  className={`cursor-pointer inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-high text-soft-lilac hover:text-on-surface border border-outline-variant transition-colors shrink-0 ${
+                    uploadingDoc ? 'opacity-60 pointer-events-none' : ''
+                  }`}
                 >
-                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                    attach_file
+                  <span
+                    className={`material-symbols-outlined text-[19px] ${uploadingDoc ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  >
+                    {uploadingDoc ? 'progress_activity' : 'attach_file'}
                   </span>
                   <input
                     ref={docFileInputRef}
