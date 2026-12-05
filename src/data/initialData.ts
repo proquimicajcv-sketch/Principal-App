@@ -20,7 +20,7 @@ export const SCIENCE_FAIR_PLAN_URL =
 
 export const GENERAL_COORDINATOR_NAME = 'Lic. Dhylana Céspedes';
 export const GENERAL_COORDINATOR_TITLE = 'Directora Secundaria · Coordinadora General';
-export const GENERAL_COORDINATOR_EMAIL = 'dhylana.cespedes@sps.ed.cr';
+export const GENERAL_COORDINATOR_EMAIL = 'dcespedes@sps.ed.cr';
 
 export const COLUMNS: ColumnConfig[] = [
   { id: 'pendientes', title: 'Pendientes', mobileTitle: 'Pendientes', icon: 'inbox' },

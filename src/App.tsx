@@ -114,7 +114,14 @@ const ONBOARDED_EMAILS_KEY = 'secundaria_onboarded_emails_v1';
 function loadSavedSessionEmail(): string | null {
   try {
     const raw = localStorage.getItem(ACTIVE_SESSION_EMAIL_KEY);
-    return raw ? raw.trim().toLowerCase() : null;
+    if (!raw) return null;
+    const clean = raw.trim().toLowerCase();
+    // Invalidate legacy email so Director logs in cleanly with dcespedes@sps.ed.cr + access code
+    if (clean === 'dhylana.cespedes@sps.ed.cr') {
+      localStorage.removeItem(ACTIVE_SESSION_EMAIL_KEY);
+      return null;
+    }
+    return clean;
   } catch {
     return null;
   }
@@ -778,12 +785,21 @@ export default function App() {
   // ====================
   // Actions (Dual-mode: Firestore when signed in, instant persistent Local in Direct Edit Mode)
   // ====================
-  const handleEmailSignIn = (rawInput: string) => {
+  const handleEmailSignIn = (rawInput: string, accessCode?: string) => {
     setAuthError('');
     const email = normalizeInstitutionalEmail(rawInput);
     if (!email) {
       setAuthError('Ingresa tu correo institucional para continuar.');
       return;
+    }
+
+    // Require Director's personal access code when signing in as Lic. Dhylana Céspedes
+    if (email === GENERAL_COORDINATOR_EMAIL) {
+      const provided = (accessCode || '').trim();
+      if (!provided || provided !== directorPin) {
+        setAuthError('Código de acceso incorrecto. Ingresa tu código personal de Dirección.');
+        return;
+      }
     }
 
     // 1. Check active pre-registered members added by Lic. Dhylana Céspedes

@@ -1,10 +1,12 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   DHYLANA_PROVISIONAL_AVATAR_URL,
+  GENERAL_COORDINATOR_EMAIL,
   GENERAL_COORDINATOR_NAME,
   GENERAL_COORDINATOR_TITLE,
   INSTITUTIONAL_DOMAIN,
 } from '../data/initialData';
+import { normalizeInstitutionalEmail } from '../lib/firebase';
 import { compressImageFileToDataUrl } from '../lib/imageUtils';
 import type { MemberProfile } from '../types/board';
 import { Avatar } from './Avatar';
@@ -19,7 +21,7 @@ interface AuthGateScreenProps {
   pendingEmail?: string;
   onboardingProfile?: MemberProfile | null;
   onboardingEmail?: string;
-  onEmailSignIn?: (email: string) => void;
+  onEmailSignIn?: (email: string, accessCode?: string) => void;
   onGoogleSignIn?: () => void;
   onCompleteOnboarding?: (payload: {
     displayName: string;
@@ -45,12 +47,16 @@ export function AuthGateScreen({
   onOpenProfile,
 }: AuthGateScreenProps) {
   const [emailInput, setEmailInput] = useState('');
+  const [accessCode, setAccessCode] = useState('');
   const [displayName, setDisplayName] = useState(onboardingProfile?.displayName || '');
   const [handle, setHandle] = useState(onboardingProfile?.handle || '');
   const [photoURL, setPhotoURL] = useState(onboardingProfile?.photoURL || '');
   const [photoNotice, setPhotoNotice] = useState('');
   const [savingOnboarding, setSavingOnboarding] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const isDirectorEmail =
+    normalizeInstitutionalEmail(emailInput) === GENERAL_COORDINATOR_EMAIL;
 
   // Sync onboarding fields if profile changes
   const activeOnboardingName = displayName || onboardingProfile?.displayName || '';
@@ -59,7 +65,7 @@ export function AuthGateScreen({
   const handleEmailSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!emailInput.trim() || !onEmailSignIn) return;
-    onEmailSignIn(emailInput.trim());
+    onEmailSignIn(emailInput.trim(), isDirectorEmail ? accessCode.trim() : undefined);
   };
 
   const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -181,20 +187,61 @@ export function AuthGateScreen({
                   autoFocus
                   required
                   value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
+                  onChange={(e) => {
+                    setEmailInput(e.target.value);
+                    if (normalizeInstitutionalEmail(e.target.value) !== GENERAL_COORDINATOR_EMAIL) {
+                      setAccessCode('');
+                    }
+                  }}
                   placeholder={`tu.nombre${INSTITUTIONAL_DOMAIN}`}
                   className="flex-1 rounded-full bg-surface-container-high border border-outline-variant px-4 py-2.5 text-[13px] text-on-surface placeholder:text-soft-lilac/55 focus:border-sage-green focus:outline-none"
                 />
-                <button
-                  type="submit"
-                  className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-full bg-secondary text-on-secondary font-label text-[13px] font-medium hover:bg-primary-soft transition-colors shadow-md whitespace-nowrap"
-                >
-                  <span>Ingresar</span>
-                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                    arrow_forward
-                  </span>
-                </button>
+                {!isDirectorEmail && (
+                  <button
+                    type="submit"
+                    className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-full bg-secondary text-on-secondary font-label text-[13px] font-medium hover:bg-primary-soft transition-colors shadow-md whitespace-nowrap"
+                  >
+                    <span>Ingresar</span>
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      arrow_forward
+                    </span>
+                  </button>
+                )}
               </div>
+
+              {isDirectorEmail && (
+                <div className="flex flex-col gap-2 pt-1">
+                  <label htmlFor="director-access-code" className="font-label text-[11px] text-sage-green pl-1 flex items-center gap-1">
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      lock
+                    </span>
+                    <span>Código personal de Dirección</span>
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="director-access-code"
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="current-password"
+                      required
+                      maxLength={12}
+                      value={accessCode}
+                      onChange={(e) => setAccessCode(e.target.value)}
+                      placeholder="••••"
+                      className="flex-1 rounded-full bg-surface-container-high border border-sage-green/70 px-4 py-2.5 text-[14px] tracking-[0.25em] text-on-surface placeholder:text-soft-lilac/45 focus:border-sage-green focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-full bg-secondary text-on-secondary font-label text-[13px] font-medium hover:bg-primary-soft transition-colors shadow-md whitespace-nowrap"
+                    >
+                      <span>Ingresar</span>
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        arrow_forward
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </form>
 
             <div className="flex items-center gap-3 py-0.5">

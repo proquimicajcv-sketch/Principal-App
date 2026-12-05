@@ -223,17 +223,35 @@ export function loadLocalWorkspace(): LocalWorkspaceState {
     }
     const parsed = JSON.parse(raw) as Partial<LocalWorkspaceState>;
     const defaults = createDefaultLocalWorkspace();
+    let migratedDirectorEmail = false;
     const members = Array.isArray(parsed.members) && parsed.members.length > 0
       ? parsed.members.map((m) => {
-          if (
-            m.id === 'lic_dhylana_cespedes' &&
-            (!m.photoURL || m.photoURL.includes('avatar_dhylana_'))
-          ) {
-            return { ...m, photoURL: DHYLANA_PROVISIONAL_AVATAR_URL };
+          if (m.id === 'lic_dhylana_cespedes') {
+            const nextPhoto =
+              !m.photoURL || m.photoURL.includes('avatar_dhylana_')
+                ? DHYLANA_PROVISIONAL_AVATAR_URL
+                : m.photoURL;
+            if (m.email !== GENERAL_COORDINATOR_EMAIL) {
+              migratedDirectorEmail = true;
+            }
+            return {
+              ...m,
+              photoURL: nextPhoto,
+              email: GENERAL_COORDINATOR_EMAIL,
+            };
           }
           return m;
         })
       : defaults.members;
+
+    const rawMemberEmails: Record<string, string> =
+      parsed.memberEmails && typeof parsed.memberEmails === 'object'
+        ? { ...parsed.memberEmails }
+        : { ...defaults.memberEmails };
+    if (rawMemberEmails['lic_dhylana_cespedes'] !== GENERAL_COORDINATOR_EMAIL) {
+      rawMemberEmails['lic_dhylana_cespedes'] = GENERAL_COORDINATOR_EMAIL;
+      migratedDirectorEmail = true;
+    }
 
     const needsCleanSlate = localStorage.getItem(CLEAN_SLATE_MARKER) !== 'done';
 
@@ -248,9 +266,7 @@ export function loadLocalWorkspace(): LocalWorkspaceState {
           : DEFAULT_DIRECTOR_PIN,
       roles: Array.isArray(parsed.roles) && parsed.roles.length > 0 ? parsed.roles : defaults.roles,
       members,
-      memberEmails: parsed.memberEmails && typeof parsed.memberEmails === 'object'
-        ? parsed.memberEmails
-        : defaults.memberEmails,
+      memberEmails: rawMemberEmails,
       invitations: Array.isArray(parsed.invitations) ? parsed.invitations : [],
       tasks: needsCleanSlate
         ? []
@@ -281,8 +297,8 @@ export function loadLocalWorkspace(): LocalWorkspaceState {
           : defaults.calendarEvents,
     };
 
-    if (needsCleanSlate) {
-      localStorage.setItem(CLEAN_SLATE_MARKER, 'done');
+    if (needsCleanSlate || migratedDirectorEmail) {
+      if (needsCleanSlate) localStorage.setItem(CLEAN_SLATE_MARKER, 'done');
       localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
     }
 
