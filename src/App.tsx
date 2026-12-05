@@ -37,6 +37,7 @@ import {
 import {
   addManualMemberInFirestore,
   assignMemberRoleAndRank,
+  clearAllTasksAndAwardsInFirestore,
   clearGlobalChatInFirestore,
   clearTaskThreadInFirestore,
   createCustomMedalInFirestore,
@@ -318,6 +319,15 @@ export default function App() {
   const isFirebaseConnected = Boolean(
     authReady && uid && !bootstrapping && (fbIsAdmin || fbMyProfile?.status === 'active')
   );
+
+  // One-time clean-slate reset for existing Firestore tasks & granted awards (requested by user)
+  useEffect(() => {
+    if (!isFirebaseConnected || !fbIsAdmin) return;
+    const fbMarker = 'secundaria_fb_clean_slate_tasks_awards_v1';
+    if (localStorage.getItem(fbMarker) === 'done') return;
+    localStorage.setItem(fbMarker, 'done');
+    void clearAllTasksAndAwardsInFirestore();
+  }, [isFirebaseConnected, fbIsAdmin]);
 
   // Listener 2: Board Config
   useEffect(() => {

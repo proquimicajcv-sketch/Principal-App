@@ -4,7 +4,6 @@ import {
   GENERAL_COORDINATOR_EMAIL,
   GENERAL_COORDINATOR_NAME,
   INITIAL_PINNED_ANNOUNCEMENT,
-  SCIENCE_FAIR_PLAN_URL,
 } from '../data/initialData';
 import type {
   CalendarEventItem,
@@ -21,6 +20,7 @@ import { WORKSPACE_ID } from './firebase';
 
 const STORAGE_KEY = 'secundaria_direct_workspace_v2';
 const CHANNEL_NAME = 'secundaria-coord-realtime-v2';
+const CLEAN_SLATE_MARKER = 'secundaria_clean_slate_tasks_awards_v1';
 
 export const DEFAULT_DIRECTOR_PIN = '1111';
 
@@ -130,157 +130,9 @@ export function createDefaultLocalWorkspace(): LocalWorkspaceState {
     if (m.email) memberEmails[m.uid] = m.email;
   });
 
-  const tasks: TaskItem[] = [
-    {
-      id: 't_circulares',
-      workspaceId: WORKSPACE_ID,
-      column: 'pendientes',
-      title: 'Revisión Circulares Mensuales',
-      subtitle: 'Secretaría · Comunicados a familias',
-      department: 'Secretaría · Dirección Secundaria',
-      icon: 'description',
-      progress: 30,
-      assignees: ['lic_dhylana_cespedes', 'mem_secretaria'],
-      description:
-        'Revisar redacción y fechas clave de las circulares antes de la firma de Lic. Dhylana Céspedes.',
-      milestones: [
-        { id: 'm1', label: 'Redactar borrador en Secretaría', done: true },
-        { id: 'm2', label: 'Visto bueno Dirección Secundaria', done: false },
-        { id: 'm3', label: 'Difusión oficial a apoderados', done: false },
-      ],
-      attachments: [{ name: 'Circulares_Borrador.pdf', size: '185 KB' }],
-      imageUrl: '',
-      commentCount: 1,
-      createdBy: 'lic_dhylana_cespedes',
-      dueDate: '2026-12-04',
-      dueTime: '10:30',
-    },
-    {
-      id: 't_feria_ciencias',
-      workspaceId: WORKSPACE_ID,
-      column: 'gestion',
-      title: 'Aprobación Feria de Ciencias',
-      subtitle: 'Comité Evaluación · Patio central',
-      department: 'Comité Evaluación · Secundaria',
-      icon: 'science',
-      progress: 65,
-      assignees: ['lic_dhylana_cespedes', 'mem_evaluacion'],
-      description:
-        'Validar lista de materiales, distribución de mesas en el patio central y protocolo de evaluación formativa.',
-      milestones: [
-        { id: 'm4', label: 'Cotización de materiales reciclables', done: true },
-        { id: 'm5', label: 'Confirmación de estudiantes guías', done: true },
-        { id: 'm6', label: 'Aprobación final plano del patio', done: false },
-      ],
-      attachments: [{ name: 'Presupuesto_Feria.pdf', size: '240 KB' }],
-      imageUrl: SCIENCE_FAIR_PLAN_URL,
-      commentCount: 1,
-      createdBy: 'lic_dhylana_cespedes',
-      dueDate: '2026-12-08',
-      dueTime: '14:00',
-    },
-    {
-      id: 't_rubrica_eval',
-      workspaceId: WORKSPACE_ID,
-      column: 'validar',
-      title: 'Rúbrica Comité Evaluación',
-      subtitle: 'Criterios interdisciplinarios',
-      department: 'Comité Evaluación · Dirección',
-      icon: 'fact_check',
-      progress: 85,
-      assignees: ['lic_dhylana_cespedes', 'mem_evaluacion'],
-      description:
-        'Validar criterios de evaluación formativa del trimestre para publicación oficial al cuerpo docente.',
-      milestones: [
-        { id: 'm7', label: 'Alinear indicadores por asignatura', done: true },
-        { id: 'm8', label: 'Revisión Comité Evaluación', done: true },
-        { id: 'm9', label: 'Validación final Dirección Secundaria', done: false },
-      ],
-      attachments: [{ name: 'Rubrica_Evaluacion.pdf', size: '210 KB' }],
-      imageUrl: '',
-      commentCount: 0,
-      createdBy: 'lic_dhylana_cespedes',
-      dueDate: '2026-12-15',
-      dueTime: '11:00',
-    },
-    {
-      id: 't_acta_consejo',
-      workspaceId: WORKSPACE_ID,
-      column: 'resuelto',
-      title: 'Acta Consejo Directivo',
-      subtitle: 'Archivada y comunicada',
-      department: 'Dirección Secundaria · Secretaría',
-      icon: 'verified',
-      progress: 100,
-      assignees: ['lic_dhylana_cespedes', 'mem_secretaria'],
-      description:
-        'Acuerdos firmados del equipo directivo y plan de coordinación del periodo escolar.',
-      milestones: [
-        { id: 'm10', label: 'Consolidar acuerdos de jefaturas', done: true },
-        { id: 'm11', label: 'Firma Lic. Dhylana Céspedes', done: true },
-      ],
-      attachments: [{ name: 'Acta_Directiva_Firmada.pdf', size: '310 KB' }],
-      imageUrl: '',
-      commentCount: 0,
-      createdBy: 'lic_dhylana_cespedes',
-      dueDate: '2026-12-04',
-      dueTime: '16:15',
-    },
-  ];
-
-  const taskMessages: Record<string, TaskMessageItem[]> = {
-    t_circulares: [
-      {
-        id: 'tm_seed_1',
-        workspaceId: WORKSPACE_ID,
-        taskId: 't_circulares',
-        authorId: 'lic_dhylana_cespedes',
-        authorName: GENERAL_COORDINATOR_NAME,
-        authorRole: 'Directora Secundaria',
-        authorPhoto: DHYLANA_PROVISIONAL_AVATAR_URL,
-        text: '@Secretaria por favor confirmar la fecha de reunión de apoderados antes de enviar la circular.',
-        imageUrl: '',
-        imageAlt: '',
-        attachment: '',
-        createdAtMs: now - 3600_000,
-      },
-    ],
-    t_feria_ciencias: [
-      {
-        id: 'tm_seed_2',
-        workspaceId: WORKSPACE_ID,
-        taskId: 't_feria_ciencias',
-        authorId: 'mem_evaluacion',
-        authorName: 'Comité de Evaluación',
-        authorRole: 'Comité Evaluación',
-        authorPhoto: '',
-        text: 'Compartimos el borrador del plano de stands en el patio central para revisión de @Dhylana.',
-        imageUrl: SCIENCE_FAIR_PLAN_URL,
-        imageAlt: 'Plano de distribución Feria de Ciencias',
-        attachment: '',
-        createdAtMs: now - 1800_000,
-      },
-    ],
-  };
-
-  const awards: MedalAwardItem[] = [
-    {
-      id: 'award_seed_1',
-      workspaceId: WORKSPACE_ID,
-      recipientId: 'mem_evaluacion',
-      recipientName: 'Comité de Evaluación',
-      medalId: 'medal_colaboracion',
-      medalName: 'Colaboración y Equipo',
-      medalKind: 'ai_medal',
-      medalImageUrl: '/assets/medals/medalla_colaboracion.png',
-      medalIcon: '',
-      medalAccent: '#E8B84B',
-      reason: 'Por su excelente coordinación y espíritu colaborativo en la organización de la Feria de Ciencias.',
-      awardedById: 'lic_dhylana_cespedes',
-      awardedByName: GENERAL_COORDINATOR_NAME,
-      createdAtMs: now - 900_000,
-    },
-  ];
+  const tasks: TaskItem[] = [];
+  const taskMessages: Record<string, TaskMessageItem[]> = {};
+  const awards: MedalAwardItem[] = [];
 
   const globalMessages: GlobalMessageItem[] = [
     {
@@ -295,26 +147,6 @@ export function createDefaultLocalWorkspace(): LocalWorkspaceState {
       imageAlt: '',
       type: 'sage',
       createdAtMs: now - 1200_000,
-    },
-    {
-      id: 'gm_seed_medal',
-      workspaceId: WORKSPACE_ID,
-      authorId: 'lic_dhylana_cespedes',
-      authorName: GENERAL_COORDINATOR_NAME,
-      authorRole: 'Directora Secundaria',
-      authorPhoto: DHYLANA_PROVISIONAL_AVATAR_URL,
-      text: '¡Felicitaciones a @Evaluacion por su excelente desempeño en el equipo de trabajo!',
-      imageUrl: '',
-      imageAlt: '',
-      medalId: 'medal_colaboracion',
-      medalName: 'Colaboración y Equipo',
-      medalKind: 'ai_medal',
-      medalImageUrl: '/assets/medals/medalla_colaboracion.png',
-      medalIcon: '',
-      medalAccent: '#E8B84B',
-      medalRecipientName: 'Comité de Evaluación',
-      type: 'sage',
-      createdAtMs: now - 900_000,
     },
   ];
 
@@ -385,12 +217,14 @@ export function createDefaultLocalWorkspace(): LocalWorkspaceState {
 export function loadLocalWorkspace(): LocalWorkspaceState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createDefaultLocalWorkspace();
+    if (!raw) {
+      localStorage.setItem(CLEAN_SLATE_MARKER, 'done');
+      return createDefaultLocalWorkspace();
+    }
     const parsed = JSON.parse(raw) as Partial<LocalWorkspaceState>;
     const defaults = createDefaultLocalWorkspace();
     const members = Array.isArray(parsed.members) && parsed.members.length > 0
       ? parsed.members.map((m) => {
-          // Ensure Lic. Dhylana uses her uploaded photo if she still had the old placeholder path
           if (
             m.id === 'lic_dhylana_cespedes' &&
             (!m.photoURL || m.photoURL.includes('avatar_dhylana_'))
@@ -401,20 +235,9 @@ export function loadLocalWorkspace(): LocalWorkspaceState {
         })
       : defaults.members;
 
-    const defaultDueById = new Map(
-      defaults.tasks.map((t) => [t.id, { dueDate: t.dueDate, dueTime: t.dueTime }])
-    );
-    const tasks = Array.isArray(parsed.tasks)
-      ? parsed.tasks.map((t) => {
-          if (!t.dueDate && defaultDueById.has(t.id)) {
-            const fallback = defaultDueById.get(t.id);
-            return { ...t, dueDate: fallback?.dueDate, dueTime: fallback?.dueTime };
-          }
-          return t;
-        })
-      : defaults.tasks;
+    const needsCleanSlate = localStorage.getItem(CLEAN_SLATE_MARKER) !== 'done';
 
-    return {
+    const loaded: LocalWorkspaceState = {
       pinnedAnnouncement:
         typeof parsed.pinnedAnnouncement === 'string'
           ? parsed.pinnedAnnouncement
@@ -429,21 +252,41 @@ export function loadLocalWorkspace(): LocalWorkspaceState {
         ? parsed.memberEmails
         : defaults.memberEmails,
       invitations: Array.isArray(parsed.invitations) ? parsed.invitations : [],
-      tasks,
-      taskMessages:
-        parsed.taskMessages && typeof parsed.taskMessages === 'object'
+      tasks: needsCleanSlate
+        ? []
+        : Array.isArray(parsed.tasks)
+          ? parsed.tasks
+          : [],
+      taskMessages: needsCleanSlate
+        ? {}
+        : parsed.taskMessages && typeof parsed.taskMessages === 'object'
           ? parsed.taskMessages
-          : defaults.taskMessages,
-      globalMessages: Array.isArray(parsed.globalMessages)
-        ? parsed.globalMessages
-        : defaults.globalMessages,
+          : {},
+      globalMessages: needsCleanSlate
+        ? (Array.isArray(parsed.globalMessages) ? parsed.globalMessages : defaults.globalMessages).filter(
+            (m) => !m.medalId
+          )
+        : Array.isArray(parsed.globalMessages)
+          ? parsed.globalMessages
+          : defaults.globalMessages,
       customMedals: Array.isArray(parsed.customMedals) ? parsed.customMedals : [],
-      awards: Array.isArray(parsed.awards) ? parsed.awards : defaults.awards,
+      awards: needsCleanSlate
+        ? []
+        : Array.isArray(parsed.awards)
+          ? parsed.awards
+          : [],
       calendarEvents:
         Array.isArray(parsed.calendarEvents) && parsed.calendarEvents.length > 0
           ? parsed.calendarEvents
           : defaults.calendarEvents,
     };
+
+    if (needsCleanSlate) {
+      localStorage.setItem(CLEAN_SLATE_MARKER, 'done');
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
+    }
+
+    return loaded;
   } catch {
     return createDefaultLocalWorkspace();
   }

@@ -19,7 +19,6 @@ import {
   GENERAL_COORDINATOR_NAME,
   GENERAL_COORDINATOR_TITLE,
   INITIAL_PINNED_ANNOUNCEMENT,
-  SCIENCE_FAIR_PLAN_URL,
 } from '../data/initialData';
 import type {
   BubbleColor,
@@ -27,7 +26,6 @@ import type {
   FloralIntensity,
   MemberProfile,
   RoleColor,
-  TaskAttachment,
   TaskItem,
   TaskMilestone,
   ThemePresetId,
@@ -256,113 +254,7 @@ async function seedWorkspaceIfEmpty(user: User): Promise<void> {
     updatedAt: serverTimestamp(),
   });
 
-  // Seed 4 starter tasks (1 per column, <= 10 docs total)
-  const starterTasks: Array<{
-    id: string;
-    column: ColumnId;
-    title: string;
-    subtitle: string;
-    department: string;
-    icon: string;
-    progress: number;
-    description: string;
-    imageUrl: string;
-    milestones: TaskMilestone[];
-    attachments: TaskAttachment[];
-  }> = [
-    {
-      id: 't_circulares',
-      column: 'pendientes',
-      title: 'Revisión Circulares Mensuales',
-      subtitle: 'Secretaría · Comunicados a familias',
-      department: 'Secretaría · Dirección Secundaria',
-      icon: 'description',
-      progress: 30,
-      description:
-        'Revisar redacción y fechas clave de las circulares antes de la firma de Lic. Dhylana Céspedes.',
-      imageUrl: '',
-      milestones: [
-        { id: 'm1', label: 'Redactar borrador en Secretaría', done: true },
-        { id: 'm2', label: 'Visto bueno Dirección Secundaria', done: false },
-        { id: 'm3', label: 'Difusión oficial a apoderados', done: false },
-      ],
-      attachments: [{ name: 'Circulares_Borrador.pdf', size: '185 KB' }],
-    },
-    {
-      id: 't_feria_ciencias',
-      column: 'gestion',
-      title: 'Aprobación Feria de Ciencias',
-      subtitle: 'Comité Evaluación · Patio central',
-      department: 'Comité Evaluación · 1° y 2° Medio',
-      icon: 'science',
-      progress: 65,
-      description:
-        'Validar lista de materiales, distribución de mesas en el patio central y protocolo de evaluación formativa.',
-      imageUrl: SCIENCE_FAIR_PLAN_URL,
-      milestones: [
-        { id: 'm4', label: 'Cotización de materiales reciclables', done: true },
-        { id: 'm5', label: 'Confirmación de estudiantes guías', done: true },
-        { id: 'm6', label: 'Aprobación final plano del patio', done: false },
-      ],
-      attachments: [{ name: 'Presupuesto_Feria.pdf', size: '240 KB' }],
-    },
-    {
-      id: 't_rubrica_eval',
-      column: 'validar',
-      title: 'Rúbrica Comité Evaluación',
-      subtitle: 'Criterios interdisciplinarios',
-      department: 'Comité Evaluación · Dirección',
-      icon: 'fact_check',
-      progress: 85,
-      description:
-        'Validar criterios de evaluación formativa del trimestre para publicación oficial al cuerpo docente.',
-      imageUrl: '',
-      milestones: [
-        { id: 'm7', label: 'Alinear indicadores por asignatura', done: true },
-        { id: 'm8', label: 'Revisión Comité Evaluación', done: true },
-        { id: 'm9', label: 'Validación final Dirección Secundaria', done: false },
-      ],
-      attachments: [{ name: 'Rubrica_Evaluacion.pdf', size: '210 KB' }],
-    },
-    {
-      id: 't_acta_consejo',
-      column: 'resuelto',
-      title: 'Acta Consejo Directivo',
-      subtitle: 'Archivada y comunicada',
-      department: 'Dirección Secundaria · Secretaría',
-      icon: 'verified',
-      progress: 100,
-      description:
-        'Acuerdos firmados del equipo directivo y plan de coordinación del periodo escolar.',
-      imageUrl: '',
-      milestones: [
-        { id: 'm10', label: 'Consolidar acuerdos de jefaturas', done: true },
-        { id: 'm11', label: 'Firma Lic. Dhylana Céspedes', done: true },
-      ],
-      attachments: [{ name: 'Acta_Directiva_Firmada.pdf', size: '310 KB' }],
-    },
-  ];
-
-  for (const t of starterTasks) {
-    batch.set(doc(db, 'tasks', t.id), {
-      workspaceId: WORKSPACE_ID,
-      column: t.column,
-      title: t.title,
-      subtitle: t.subtitle,
-      department: t.department,
-      icon: t.icon,
-      progress: t.progress,
-      assignees: ['lic_dhylana_cespedes', user.uid],
-      description: t.description,
-      milestones: t.milestones,
-      attachments: t.attachments,
-      imageUrl: t.imageUrl,
-      commentCount: 0,
-      createdBy: user.uid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
+  // Start with 0 tasks and 0 awarded medals so the team begins with a clean slate
 
   // Welcome message in global coordination channel
   batch.set(doc(db, 'globalMessages', 'gm_welcome'), {
@@ -1103,5 +995,27 @@ export async function clearGlobalChatInFirestore(): Promise<void> {
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function clearAllTasksAndAwardsInFirestore(): Promise<void> {
+  try {
+    const [tasksSnap, awardsSnap, globalSnap] = await Promise.all([
+      getDocs(query(collection(db, 'tasks'), where('workspaceId', '==', WORKSPACE_ID))),
+      getDocs(query(collection(db, 'awards'), where('workspaceId', '==', WORKSPACE_ID))),
+      getDocs(query(collection(db, 'globalMessages'), where('workspaceId', '==', WORKSPACE_ID))),
+    ]);
+
+    const batch = writeBatch(db);
+    tasksSnap.docs.forEach((d) => batch.delete(d.ref));
+    awardsSnap.docs.forEach((d) => batch.delete(d.ref));
+    globalSnap.docs.forEach((d) => {
+      if (d.data()?.medalId) {
+        batch.delete(d.ref);
+      }
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'tasks_and_awards_reset');
   }
 }
