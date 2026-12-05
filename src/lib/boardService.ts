@@ -713,14 +713,15 @@ export async function sendTaskThreadMessage(payload: {
   imageUrl?: string;
   imageAlt?: string;
   attachment?: string;
+  audioUrl?: string;
+  audioDurationSec?: number;
 }): Promise<void> {
   const msgId = `tm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const path = `tasks/${payload.taskId}/messages/${msgId}`;
   const shortPhoto =
     payload.author.photoURL.length <= 1000 ? payload.author.photoURL : '';
 
-  const batch = writeBatch(db);
-  batch.set(doc(collection(db, 'tasks', payload.taskId, 'messages'), msgId), {
+  const msgData: Record<string, unknown> = {
     workspaceId: WORKSPACE_ID,
     taskId: payload.taskId,
     authorId: payload.author.uid,
@@ -732,7 +733,18 @@ export async function sendTaskThreadMessage(payload: {
     imageAlt: (payload.imageAlt || '').trim().slice(0, 160),
     attachment: (payload.attachment || '').trim().slice(0, 160),
     createdAt: serverTimestamp(),
-  });
+  };
+
+  if (payload.audioUrl && payload.audioUrl.trim()) {
+    msgData.audioUrl = payload.audioUrl.trim().slice(0, 520000);
+    msgData.audioDurationSec = Math.max(
+      0,
+      Math.min(600, Math.round(payload.audioDurationSec || 0))
+    );
+  }
+
+  const batch = writeBatch(db);
+  batch.set(doc(collection(db, 'tasks', payload.taskId, 'messages'), msgId), msgData);
 
   batch.update(doc(db, 'tasks', payload.taskId), {
     commentCount: increment(1),
@@ -913,6 +925,8 @@ export async function sendGlobalChatMessage(payload: {
   text: string;
   imageUrl?: string;
   imageAlt?: string;
+  audioUrl?: string;
+  audioDurationSec?: number;
   medalId?: string;
   medalName?: string;
   medalKind?: 'ai_medal' | 'icon';
@@ -939,6 +953,14 @@ export async function sendGlobalChatMessage(payload: {
     type: payload.author.isAdmin ? 'sage' : 'lilac',
     createdAt: serverTimestamp(),
   };
+
+  if (payload.audioUrl && payload.audioUrl.trim()) {
+    docData.audioUrl = payload.audioUrl.trim().slice(0, 520000);
+    docData.audioDurationSec = Math.max(
+      0,
+      Math.min(600, Math.round(payload.audioDurationSec || 0))
+    );
+  }
 
   if (payload.medalId) {
     docData.medalId = payload.medalId.slice(0, 128);

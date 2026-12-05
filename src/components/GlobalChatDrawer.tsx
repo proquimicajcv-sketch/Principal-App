@@ -16,9 +16,11 @@ import type {
   MedalCatalogItem,
   MemberProfile,
 } from '../types/board';
+import { AudioMessagePlayer } from './AudioMessagePlayer';
 import { Avatar } from './Avatar';
 import { LinkCard } from './LinkCard';
 import { MentionText } from './MentionText';
+import { VoiceRecorderBar } from './VoiceRecorderBar';
 
 interface GlobalChatDrawerProps {
   open: boolean;
@@ -41,6 +43,8 @@ interface GlobalChatDrawerProps {
     text: string;
     imageUrl?: string;
     imageAlt?: string;
+    audioUrl?: string;
+    audioDurationSec?: number;
     medal?: MedalCatalogItem;
     medalRecipientId?: string;
     medalRecipientName?: string;
@@ -92,6 +96,7 @@ export function GlobalChatDrawer({
   const [draft, setDraft] = useState('');
   const [showImageBar, setShowImageBar] = useState(false);
   const [showLinkBar, setShowLinkBar] = useState(false);
+  const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
   const [driveLinkUrl, setDriveLinkUrl] = useState('');
   const [driveLinkLabel, setDriveLinkLabel] = useState('');
   const [showMedalTray, setShowMedalTray] = useState(false);
@@ -575,8 +580,8 @@ export function GlobalChatDrawer({
                     </div>
                   )}
 
-                  {/* Text / Image Bubble */}
-                  {(msg.text || isEditingThis || (displayImage && !imgBroken)) && (
+                  {/* Text / Audio / Image Bubble */}
+                  {(msg.text || msg.audioUrl || isEditingThis || (displayImage && !imgBroken)) && (
                     <div
                       className={`rounded-[18px] px-4 py-2.5 flex flex-col gap-2 ${
                         isSelf
@@ -630,6 +635,15 @@ export function GlobalChatDrawer({
                             <MentionText text={msg.text} />
                           </p>
                         )
+                      )}
+
+                      {/* Voice Note Player */}
+                      {msg.audioUrl && (
+                        <AudioMessagePlayer
+                          src={msg.audioUrl}
+                          durationSec={msg.audioDurationSec}
+                          variant={isSelf ? 'self' : 'other'}
+                        />
                       )}
 
                       {/* Rich Clickable Google Drive / Web Link Cards */}
@@ -900,6 +914,23 @@ export function GlobalChatDrawer({
           </div>
         )}
 
+        {/* Voice Note Recorder / Preview Bar */}
+        {showVoiceRecorder && (
+          <VoiceRecorderBar
+            autoStart={true}
+            onSendAudio={async ({ audioUrl, audioDurationSec }) => {
+              const caption = draft.trim();
+              setDraft('');
+              await onSendMessage({
+                text: caption,
+                audioUrl,
+                audioDurationSec,
+              });
+            }}
+            onCancel={() => setShowVoiceRecorder(false)}
+          />
+        )}
+
         {/* Composer Footer */}
         <form
           onSubmit={handleSubmit}
@@ -911,6 +942,7 @@ export function GlobalChatDrawer({
               setShowMedalTray((v) => !v);
               setShowImageBar(false);
               setShowLinkBar(false);
+              setShowVoiceRecorder(false);
             }}
             title="Enviar Medalla IA o Icono"
             aria-label="Enviar Medalla IA o Icono"
@@ -931,6 +963,7 @@ export function GlobalChatDrawer({
               setShowLinkBar((v) => !v);
               setShowImageBar(false);
               setShowMedalTray(false);
+              setShowVoiceRecorder(false);
             }}
             title="Compartir enlace de Google Drive o documento"
             aria-label="Compartir enlace de Google Drive o documento"
@@ -951,6 +984,7 @@ export function GlobalChatDrawer({
               setShowImageBar((v) => !v);
               setShowLinkBar(false);
               setShowMedalTray(false);
+              setShowVoiceRecorder(false);
             }}
             title="Enviar imagen o URL"
             aria-label="Enviar imagen o URL"
@@ -962,6 +996,27 @@ export function GlobalChatDrawer({
           >
             <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
               add_photo_alternate
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowVoiceRecorder((v) => !v);
+              setShowImageBar(false);
+              setShowLinkBar(false);
+              setShowMedalTray(false);
+            }}
+            title="Grabar o enviar nota de voz"
+            aria-label="Grabar o enviar nota de voz"
+            className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors shrink-0 ${
+              showVoiceRecorder
+                ? 'bg-[#BA1A1A] text-white border-[#FFB4AB] animate-pulse'
+                : 'bg-surface-container text-[#FFB4AB] border-outline-variant hover:bg-[#BA1A1A] hover:text-white'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+              mic
             </span>
           </button>
 

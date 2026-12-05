@@ -149,6 +149,8 @@
         "imageUrl": { "type": "string", "maxLength": 220000 },
         "imageAlt": { "type": "string", "maxLength": 160 },
         "attachment": { "type": "string", "maxLength": 160 },
+        "audioUrl": { "type": "string", "maxLength": 520000 },
+        "audioDurationSec": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["workspaceId", "taskId", "authorId", "authorName", "authorRole", "authorPhoto", "text", "imageUrl", "imageAlt", "attachment", "createdAt"]
@@ -166,6 +168,8 @@
         "text": { "type": "string", "maxLength": 2000 },
         "imageUrl": { "type": "string", "maxLength": 220000 },
         "imageAlt": { "type": "string", "maxLength": 160 },
+        "audioUrl": { "type": "string", "maxLength": 520000 },
+        "audioDurationSec": { "type": "number" },
         "type": { "type": "string", "enum": ["sage", "lilac"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },

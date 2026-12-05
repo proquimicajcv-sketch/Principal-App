@@ -1,4 +1,5 @@
 import { CHAT_EMBLEM_URL } from '../data/initialData';
+import { formatAudioDuration } from '../lib/audioUtils';
 import type { GlobalMessageItem, MemberProfile } from '../types/board';
 import { Avatar } from './Avatar';
 
@@ -12,6 +13,9 @@ interface ChatUnreadPopupProps {
 
 function getMessagePreview(msg: GlobalMessageItem): string {
   if (msg.text && msg.text.trim()) return msg.text.trim();
+  if (msg.audioUrl) {
+    return `Envió una nota de voz (${formatAudioDuration(msg.audioDurationSec)})`;
+  }
   if (msg.medalName) return `Envió reconocimiento: ${msg.medalName}`;
   if (msg.imageUrl) return 'Compartió una imagen en el chat.';
   return 'Nuevo mensaje en el Canal de Coordinación.';
@@ -98,6 +102,14 @@ export function ChatUnreadPopup({
                 workspace_premium
               </span>
               <span>{latest.medalName}</span>
+            </div>
+          )}
+          {latest.audioUrl && (
+            <div className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-sage-green">
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                mic
+              </span>
+              <span>Nota de voz ({formatAudioDuration(latest.audioDurationSec)})</span>
             </div>
           )}
           {latest.imageUrl && (

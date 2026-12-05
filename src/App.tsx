@@ -599,6 +599,9 @@ export default function App() {
               text: String(d.text || ''),
               imageUrl: String(d.imageUrl || ''),
               imageAlt: String(d.imageAlt || ''),
+              audioUrl: d.audioUrl ? String(d.audioUrl) : undefined,
+              audioDurationSec:
+                typeof d.audioDurationSec === 'number' ? d.audioDurationSec : undefined,
               medalId: d.medalId ? String(d.medalId) : undefined,
               medalName: d.medalName ? String(d.medalName) : undefined,
               medalKind:
@@ -901,11 +904,13 @@ export default function App() {
     if (browserNotifPermission === 'granted') {
       const preview =
         latest.text?.trim() ||
-        (latest.medalName
-          ? `Envió reconocimiento: ${latest.medalName}`
-          : latest.imageUrl
-            ? 'Compartió una imagen en el chat.'
-            : 'Nuevo mensaje en el Canal de Coordinación.');
+        (latest.audioUrl
+          ? 'Envió una nota de voz en el chat.'
+          : latest.medalName
+            ? `Envió reconocimiento: ${latest.medalName}`
+            : latest.imageUrl
+              ? 'Compartió una imagen en el chat.'
+              : 'Nuevo mensaje en el Canal de Coordinación.');
       showBrowserChatNotification({
         senderName: latest.authorName,
         body: preview,
@@ -1637,6 +1642,8 @@ export default function App() {
     imageUrl?: string;
     imageAlt?: string;
     attachment?: string;
+    audioUrl?: string;
+    audioDurationSec?: number;
   }) => {
     if (isFirebaseConnected) {
       await sendTaskThreadMessage({ ...payload, author: activeProfile });
@@ -1654,6 +1661,8 @@ export default function App() {
       imageUrl: (payload.imageUrl || '').trim(),
       imageAlt: (payload.imageAlt || '').trim(),
       attachment: (payload.attachment || '').trim(),
+      audioUrl: payload.audioUrl?.trim() || undefined,
+      audioDurationSec: payload.audioDurationSec,
       createdAtMs: Date.now(),
     };
     updateLocal((prev) => ({
@@ -1672,6 +1681,8 @@ export default function App() {
     text: string;
     imageUrl?: string;
     imageAlt?: string;
+    audioUrl?: string;
+    audioDurationSec?: number;
     medal?: MedalCatalogItem;
     medalRecipientId?: string;
     medalRecipientName?: string;
@@ -1695,6 +1706,8 @@ export default function App() {
         text: payload.text,
         imageUrl: payload.imageUrl,
         imageAlt: payload.imageAlt,
+        audioUrl: payload.audioUrl,
+        audioDurationSec: payload.audioDurationSec,
         medalId: payload.medal?.id,
         medalName: payload.medal?.name,
         medalKind: payload.medal?.kind,
@@ -1717,6 +1730,8 @@ export default function App() {
       text: payload.text.trim(),
       imageUrl: (payload.imageUrl || '').trim(),
       imageAlt: (payload.imageAlt || '').trim(),
+      audioUrl: payload.audioUrl?.trim() || undefined,
+      audioDurationSec: payload.audioDurationSec,
       medalId: payload.medal?.id,
       medalName: payload.medal?.name,
       medalKind: payload.medal?.kind,

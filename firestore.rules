@@ -211,7 +211,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'workspaceId', 'taskId', 'authorId', 'authorName', 'authorRole',
-          'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'attachment', 'createdAt', 'edited'
+          'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'attachment', 'createdAt', 'edited',
+          'audioUrl', 'audioDurationSec'
         ]) &&
         isWorkspaceDoc(data) &&
         data.taskId is string && data.taskId == taskId &&
@@ -224,7 +225,9 @@ service cloud.firestore {
         data.imageAlt is string && data.imageAlt.size() <= 160 &&
         data.attachment is string && data.attachment.size() <= 160 &&
         (!('edited' in data) || data.edited is bool) &&
-        (data.text.size() > 0 || data.imageUrl.size() > 0 || data.attachment.size() > 0) &&
+        (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 520000)) &&
+        (!('audioDurationSec' in data) || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 600)) &&
+        (data.text.size() > 0 || data.imageUrl.size() > 0 || data.attachment.size() > 0 || ('audioUrl' in data && data.audioUrl.size() > 0)) &&
         data.createdAt is timestamp;
     }
 
@@ -236,6 +239,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'workspaceId', 'authorId', 'authorName', 'authorRole',
           'authorPhoto', 'text', 'imageUrl', 'imageAlt', 'type', 'createdAt', 'edited',
+          'audioUrl', 'audioDurationSec',
           'medalId', 'medalName', 'medalKind', 'medalImageUrl', 'medalIcon', 'medalAccent', 'medalRecipientName'
         ]) &&
         isWorkspaceDoc(data) &&
@@ -247,6 +251,8 @@ service cloud.firestore {
         data.imageUrl is string && data.imageUrl.size() <= 220000 &&
         data.imageAlt is string && data.imageAlt.size() <= 160 &&
         (!('edited' in data) || data.edited is bool) &&
+        (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 520000)) &&
+        (!('audioDurationSec' in data) || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 600)) &&
         (!('medalId' in data) || (data.medalId is string && data.medalId.size() <= 128)) &&
         (!('medalName' in data) || (data.medalName is string && data.medalName.size() <= 120)) &&
         (!('medalKind' in data) || data.medalKind in ['ai_medal', 'icon']) &&
@@ -255,7 +261,7 @@ service cloud.firestore {
         (!('medalAccent' in data) || (data.medalAccent is string && data.medalAccent.size() <= 24)) &&
         (!('medalRecipientName' in data) || (data.medalRecipientName is string && data.medalRecipientName.size() <= 120)) &&
         data.type in ['sage', 'lilac'] &&
-        (data.text.size() > 0 || data.imageUrl.size() > 0 || ('medalId' in data && data.medalId.size() > 0)) &&
+        (data.text.size() > 0 || data.imageUrl.size() > 0 || ('medalId' in data && data.medalId.size() > 0) || ('audioUrl' in data && data.audioUrl.size() > 0)) &&
         data.createdAt is timestamp;
     }
 

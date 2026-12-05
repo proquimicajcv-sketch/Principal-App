@@ -24,10 +24,12 @@ import type {
   TaskItem,
   TaskMessageItem,
 } from '../types/board';
+import { AudioMessagePlayer } from './AudioMessagePlayer';
 import { Avatar } from './Avatar';
 import { LinkCard } from './LinkCard';
 import { MentionText } from './MentionText';
 import { OrganicTwig } from './OrganicTwig';
+import { VoiceRecorderBar } from './VoiceRecorderBar';
 
 interface TaskDetailModalProps {
   task: TaskItem | null;
@@ -53,6 +55,8 @@ interface TaskDetailModalProps {
     imageUrl?: string;
     imageAlt?: string;
     attachment?: string;
+    audioUrl?: string;
+    audioDurationSec?: number;
   }) => Promise<void>;
   onRequestDirectorUnlock: (actionDescription: string, onSuccess: () => void) => void;
   onLockDirectorMode: () => void;
@@ -100,6 +104,7 @@ export function TaskDetailModal({
   const [commentText, setCommentText] = useState('');
   const [showImageBar, setShowImageBar] = useState(false);
   const [showLinkBar, setShowLinkBar] = useState(false);
+  const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
   const [threadLinkUrl, setThreadLinkUrl] = useState('');
   const [threadLinkLabel, setThreadLinkLabel] = useState('');
   const [imageUrl, setImageUrl] = useState('');
@@ -158,6 +163,9 @@ export function TaskDetailModal({
               imageUrl: String(data.imageUrl || ''),
               imageAlt: String(data.imageAlt || ''),
               attachment: String(data.attachment || ''),
+              audioUrl: data.audioUrl ? String(data.audioUrl) : undefined,
+              audioDurationSec:
+                typeof data.audioDurationSec === 'number' ? data.audioDurationSec : undefined,
               createdAtMs: ts?.toMillis ? ts.toMillis() : Date.now(),
               edited: Boolean(data.edited),
               pending: docSnap.metadata.hasPendingWrites,
@@ -192,6 +200,8 @@ export function TaskDetailModal({
   useEffect(() => {
     setCommentText('');
     setShowImageBar(false);
+    setShowLinkBar(false);
+    setShowVoiceRecorder(false);
     setImageUrl('');
     setShowMentionPicker(false);
     setShowAssigneeEditor(false);
@@ -991,6 +1001,14 @@ export function TaskDetailModal({
                         )
                       )}
 
+                      {msg.audioUrl && (
+                        <AudioMessagePlayer
+                          src={msg.audioUrl}
+                          durationSec={msg.audioDurationSec}
+                          variant={isSelf ? 'self' : 'other'}
+                        />
+                      )}
+
                       {displayImage && !imgBroken && (
                         <button
                           type="button"
@@ -1188,7 +1206,27 @@ export function TaskDetailModal({
             </div>
           )}
 
-          {/* Composer with Drive Link, Image/URL, Clip & @ Mention */}
+          {/* Voice Note Recorder / Preview Bar */}
+          {showVoiceRecorder && (
+            <div className="-mx-3">
+              <VoiceRecorderBar
+                autoStart={true}
+                onSendAudio={async ({ audioUrl, audioDurationSec }) => {
+                  const caption = commentText.trim();
+                  setCommentText('');
+                  await onSendMessage({
+                    taskId: task.id,
+                    text: caption,
+                    audioUrl,
+                    audioDurationSec,
+                  });
+                }}
+                onCancel={() => setShowVoiceRecorder(false)}
+              />
+            </div>
+          )}
+
+          {/* Composer with Drive Link, Image/URL, Voice Note, Clip & @ Mention */}
           <form
             onSubmit={handleSubmitMessage}
             className="pt-3 border-t border-outline-variant flex items-center gap-1.5 shrink-0"
@@ -1198,6 +1236,7 @@ export function TaskDetailModal({
               onClick={() => {
                 setShowLinkBar((v) => !v);
                 setShowImageBar(false);
+                setShowVoiceRecorder(false);
               }}
               title="Compartir enlace de Google Drive o documento"
               aria-label="Compartir enlace de Google Drive o documento"
@@ -1217,6 +1256,7 @@ export function TaskDetailModal({
               onClick={() => {
                 setShowImageBar((v) => !v);
                 setShowLinkBar(false);
+                setShowVoiceRecorder(false);
               }}
               title="Adjuntar imagen o URL"
               aria-label="Adjuntar imagen o URL"
@@ -1228,6 +1268,26 @@ export function TaskDetailModal({
             >
               <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
                 add_photo_alternate
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowVoiceRecorder((v) => !v);
+                setShowImageBar(false);
+                setShowLinkBar(false);
+              }}
+              title="Grabar o enviar nota de voz"
+              aria-label="Grabar o enviar nota de voz"
+              className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors shrink-0 ${
+                showVoiceRecorder
+                  ? 'bg-[#BA1A1A] text-white border-[#FFB4AB] animate-pulse'
+                  : 'bg-surface-container-high text-[#FFB4AB] border-outline-variant hover:bg-[#BA1A1A] hover:text-white'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                mic
               </span>
             </button>
 

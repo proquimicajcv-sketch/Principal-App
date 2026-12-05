@@ -1,6 +1,6 @@
 {
   "name": "Dirección Secundaria — Tablero de Coordinación Orgánica",
   "description": "Tablero de coordinación orgánica para equipo directivo escolar con tarjetas pebble, progreso en rama, hilos de conversación por tarea y canal global de anuncios.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

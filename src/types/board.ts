@@ -148,6 +148,8 @@ export interface TaskMessageItem {
   imageUrl: string;
   imageAlt: string;
   attachment: string;
+  audioUrl?: string;
+  audioDurationSec?: number;
   createdAtMs: number;
   edited?: boolean;
   pending?: boolean;
@@ -163,6 +165,8 @@ export interface GlobalMessageItem {
   text: string;
   imageUrl: string;
   imageAlt: string;
+  audioUrl?: string;
+  audioDurationSec?: number;
   medalId?: string;
   medalName?: string;
   medalKind?: MedalKind;
