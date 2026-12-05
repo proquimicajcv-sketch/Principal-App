@@ -15,6 +15,8 @@ interface VoiceRecorderBarProps {
   onCancel: () => void;
 }
 
+const REC_BAR_HEIGHTS = [35, 65, 90, 50, 82, 42, 95, 68, 48, 88, 60, 76, 44, 58];
+
 export function VoiceRecorderBar({
   autoStart = true,
   onSendAudio,
@@ -22,34 +24,32 @@ export function VoiceRecorderBar({
 }: VoiceRecorderBarProps) {
   const [status, setStatus] = useState<'idle' | 'recording' | 'preview' | 'sending'>('idle');
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [levels, setLevels] = useState<number[]>(() => Array(14).fill(0.22));
   const [previewAudioUrl, setPreviewAudioUrl] = useState('');
   const [previewDurationSec, setPreviewDurationSec] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Keep latest callbacks in refs so parent re-renders NEVER restart recording
+  const onSendAudioRef = useRef(onSendAudio);
+  const onCancelRef = useRef(onCancel);
+  useEffect(() => {
+    onSendAudioRef.current = onSendAudio;
+    onCancelRef.current = onCancel;
+  }, [onSendAudio, onCancel]);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const startedAtRef = useRef<number>(0);
   const sendImmediatelyRef = useRef<boolean>(false);
   const discardedRef = useRef<boolean>(false);
+  const sessionIdRef = useRef<number>(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const cleanupStreams = useCallback(() => {
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
-    }
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (audioCtxRef.current) {
-      void audioCtxRef.current.close().catch(() => {});
-      audioCtxRef.current = null;
     }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
@@ -61,12 +61,38 @@ export function VoiceRecorderBar({
   const stopRecording = useCallback((sendNow: boolean) => {
     sendImmediatelyRef.current = sendNow;
     const rec = mediaRecorderRef.current;
-    if (rec && rec.state !== 'inactive') {
+    if (rec && rec.state === 'recording') {
       rec.stop();
     }
   }, []);
 
   const startRecording = useCallback(async () => {
+    // Cancel any previous in-flight session cleanly before starting a new one
+    sessionIdRef.current += 1;
+    const mySessionId = sessionIdRef.current;
+
+    const prevRec = mediaRecorderRef.current;
+    if (prevRec && prevRec.state !== 'inactive') {
+      discardedRef.current = true;
+      try {
+        prevRec.stop();
+      } catch {
+        // Ignore
+      }
+    }
+    cleanupStreams();
+
+    // Pause any playing chat audio so the microphone never picks up playback echo
+    if (typeof document !== 'undefined') {
+      document.querySelectorAll('audio').forEach((el) => {
+        try {
+          el.pause();
+        } catch {
+          // Ignore
+        }
+      });
+    }
+
     setErrorMsg('');
     setPreviewAudioUrl('');
     setPreviewDurationSec(0);
@@ -88,18 +114,29 @@ export function VoiceRecorderBar({
     }
 
     try {
+      // Clean mono 48kHz voice constraints; disable autoGainControl to prevent room-echo pumping
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
+          channelCount: { ideal: 1 },
+          sampleRate: { ideal: 48000 },
           echoCancellation: true,
           noiseSuppression: true,
-          autoGainControl: true,
+          autoGainControl: false,
         },
       });
+
+      // If unmounted or superseded while awaiting microphone permission, stop immediately
+      if (sessionIdRef.current !== mySessionId) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
       streamRef.current = stream;
 
       const mimeType = getSupportedAudioMimeType();
       const options: MediaRecorderOptions = {
-        audioBitsPerSecond: 24000, // ~3 KB/s: crisp voice, 60s stays comfortably under Firestore limits
+        // 48 kbps mono Opus/AAC gives natural, clear speech without metallic artifacts
+        audioBitsPerSecond: 48000,
       };
       if (mimeType) {
         options.mimeType = mimeType;
@@ -125,7 +162,7 @@ export function VoiceRecorderBar({
         const blobs = chunksRef.current;
         cleanupStreams();
 
-        if (discardedRef.current) {
+        if (discardedRef.current || sessionIdRef.current !== mySessionId) {
           return;
         }
 
@@ -148,8 +185,8 @@ export function VoiceRecorderBar({
 
           if (sendImmediatelyRef.current) {
             setStatus('sending');
-            await onSendAudio({ audioUrl: dataUrl, audioDurationSec: finalDuration });
-            onCancel();
+            await onSendAudioRef.current({ audioUrl: dataUrl, audioDurationSec: finalDuration });
+            onCancelRef.current();
             return;
           }
 
@@ -164,38 +201,8 @@ export function VoiceRecorderBar({
         }
       };
 
-      // Live voice waveform analyser (optional best-effort)
-      try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
-          audioCtxRef.current = ctx;
-          const source = ctx.createMediaStreamSource(stream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 64;
-          source.connect(analyser);
-          const dataArray = new Uint8Array(analyser.frequencyBinCount);
-
-          const tickLevels = () => {
-            if (!audioCtxRef.current) return;
-            analyser.getByteFrequencyData(dataArray);
-            const nextBars: number[] = [];
-            for (let i = 0; i < 14; i++) {
-              const sample = dataArray[i % dataArray.length] ?? 0;
-              nextBars.push(Math.max(0.18, Math.min(1, sample / 190)));
-            }
-            setLevels(nextBars);
-            rafRef.current = window.requestAnimationFrame(tickLevels);
-          };
-          rafRef.current = window.requestAnimationFrame(tickLevels);
-        }
-      } catch {
-        // Fallback waveform animation still works fine
-      }
-
-      recorder.start(250);
+      // Record as one continuous clean container (no choppy timeslice chunks)
+      recorder.start();
       setStatus('recording');
 
       timerRef.current = window.setInterval(() => {
@@ -206,6 +213,7 @@ export function VoiceRecorderBar({
         }
       }, 250);
     } catch (err) {
+      if (sessionIdRef.current !== mySessionId) return;
       cleanupStreams();
       const name = err instanceof DOMException ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
@@ -219,13 +227,14 @@ export function VoiceRecorderBar({
       }
       setStatus('idle');
     }
-  }, [cleanupStreams, onCancel, onSendAudio, stopRecording]);
+  }, [cleanupStreams, stopRecording]);
 
   useEffect(() => {
     if (autoStart) {
       void startRecording();
     }
     return () => {
+      sessionIdRef.current += 1;
       discardedRef.current = true;
       const rec = mediaRecorderRef.current;
       if (rec && rec.state !== 'inactive') {
@@ -240,6 +249,7 @@ export function VoiceRecorderBar({
   }, [autoStart, startRecording, cleanupStreams]);
 
   const handleDiscard = () => {
+    sessionIdRef.current += 1;
     discardedRef.current = true;
     const rec = mediaRecorderRef.current;
     if (rec && rec.state !== 'inactive') {
@@ -250,18 +260,18 @@ export function VoiceRecorderBar({
       }
     }
     cleanupStreams();
-    onCancel();
+    onCancelRef.current();
   };
 
   const handleSendPreview = async () => {
     if (!previewAudioUrl || status === 'sending') return;
     setStatus('sending');
     try {
-      await onSendAudio({
+      await onSendAudioRef.current({
         audioUrl: previewAudioUrl,
         audioDurationSec: previewDurationSec || 1,
       });
-      onCancel();
+      onCancelRef.current();
     } catch {
       setErrorMsg('No se pudo enviar el audio. Intenta nuevamente.');
       setStatus('preview');
@@ -303,13 +313,16 @@ export function VoiceRecorderBar({
             </span>
           </div>
 
-          {/* Live Voice Level Meter */}
-          <div className="h-7 px-2 rounded-[12px] bg-surface-container/80 border border-outline-variant/60 flex items-center gap-1">
-            {levels.map((lvl, idx) => (
+          {/* Smooth visual recording indicator (no AudioContext tapping the mic stream) */}
+          <div className="h-7 px-2.5 rounded-[12px] bg-surface-container/80 border border-outline-variant/60 flex items-center gap-1.5">
+            {REC_BAR_HEIGHTS.map((h, idx) => (
               <span
                 key={idx}
-                style={{ height: `${Math.round(lvl * 100)}%` }}
-                className="flex-1 rounded-full bg-sage-green transition-[height] duration-75"
+                style={{
+                  height: `${h}%`,
+                  animationDelay: `${(idx % 5) * 140}ms`,
+                }}
+                className="flex-1 rounded-full bg-sage-green/85 animate-pulse"
               />
             ))}
           </div>

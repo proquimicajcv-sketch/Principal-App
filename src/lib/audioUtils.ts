@@ -1,14 +1,33 @@
-export const MAX_AUDIO_RECORDING_SEC = 60;
+export const MAX_AUDIO_RECORDING_SEC = 45;
 export const MAX_AUDIO_DATA_URL_LENGTH = 500000;
 export const MAX_AUDIO_FILE_BYTES = 360 * 1024; // ~480 KB base64, safely under Firestore limits
 
 const PREFERRED_AUDIO_MIME_TYPES = [
   'audio/webm;codecs=opus',
-  'audio/webm',
-  'audio/ogg;codecs=opus',
+  'audio/mp4;codecs=mp4a.40.2',
   'audio/mp4',
-  'audio/mpeg',
+  'audio/ogg;codecs=opus',
+  'audio/webm',
 ];
+
+export function dataUrlToBlob(dataUrl: string): Blob | null {
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx === -1) return null;
+    const header = dataUrl.slice(0, commaIdx);
+    const base64 = dataUrl.slice(commaIdx + 1);
+    const mimeMatch = header.match(/^data:([^;]+)/i);
+    const mime = mimeMatch ? mimeMatch[1] : 'audio/webm';
+    const binary = window.atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
+  }
+}
 
 export function getSupportedAudioMimeType(): string {
   if (typeof window === 'undefined' || typeof MediaRecorder === 'undefined') {

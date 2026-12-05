@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatAudioDuration, isValidAudioUrl } from '../lib/audioUtils';
+import { dataUrlToBlob, formatAudioDuration, isValidAudioUrl } from '../lib/audioUtils';
 
 interface AudioMessagePlayerProps {
   src: string;
@@ -25,14 +25,47 @@ export function AudioMessagePlayer({
   const [totalDuration, setTotalDuration] = useState<number>(durationSec || 0);
   const [speedIdx, setSpeedIdx] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [playbackUrl, setPlaybackUrl] = useState('');
 
   const safeSrc = useMemo(() => (isValidAudioUrl(src) ? src.trim() : ''), [src]);
 
+  // Convert base64 data URI to a native Blob Object URL for glitch-free decoding & seeking
   useEffect(() => {
+    if (!safeSrc) {
+      setPlaybackUrl('');
+      return;
+    }
+
+    let objectUrl: string | null = null;
+    if (safeSrc.startsWith('data:audio/')) {
+      const blob = dataUrlToBlob(safeSrc);
+      if (blob) {
+        objectUrl = URL.createObjectURL(blob);
+        setPlaybackUrl(objectUrl);
+      } else {
+        setPlaybackUrl(safeSrc);
+      }
+    } else {
+      setPlaybackUrl(safeSrc);
+    }
+
     setTotalDuration(durationSec || 0);
     setCurrentTime(0);
     setPlaying(false);
     setFailed(false);
+
+    return () => {
+      if (audioRef.current) {
+        try {
+          audioRef.current.pause();
+        } catch {
+          // Ignore
+        }
+      }
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
   }, [safeSrc, durationSec]);
 
   useEffect(() => {
@@ -41,7 +74,7 @@ export function AudioMessagePlayer({
     el.playbackRate = SPEEDS[speedIdx];
   }, [speedIdx]);
 
-  if (!safeSrc) return null;
+  if (!safeSrc || !playbackUrl) return null;
 
   const progress =
     totalDuration > 0 ? Math.max(0, Math.min(1, currentTime / totalDuration)) : 0;
@@ -54,7 +87,22 @@ export function AudioMessagePlayer({
       setPlaying(false);
       return;
     }
+
+    // Pause any other audio players on screen so two voice notes never overlap
+    if (typeof document !== 'undefined') {
+      document.querySelectorAll('audio').forEach((other) => {
+        if (other !== el && !other.paused) {
+          try {
+            other.pause();
+          } catch {
+            // Ignore
+          }
+        }
+      });
+    }
+
     try {
+      el.playbackRate = SPEEDS[speedIdx];
       await el.play();
       setPlaying(true);
     } catch {
@@ -104,7 +152,7 @@ export function AudioMessagePlayer({
     >
       <audio
         ref={audioRef}
-        src={safeSrc}
+        src={playbackUrl}
         preload="metadata"
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration;
